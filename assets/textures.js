@@ -1,6 +1,6 @@
 // Procedural Atlas & Texture URI Generator (Small Data URIs / Procedural SVG Paths)
 // Texture lớn dùng đường dẫn hoặc mã textureId, không lưu ảnh lớn vào localStorage.
-// Bổ sung 3 mức texture vết nứt phá khối (25%, 50%, 75%) phủ lên 4 bề mặt xung quanh khối.
+// Bổ sung texture Nước (tex_water), Đá Cuội Nhặt Trên Mặt Đất (tex_pebble) và 3 mức vết nứt phá khối (25%, 50%, 75%).
 (function(global) {
   function makeSvgDataUri(bg, fg, patternType) {
     let inner = '';
@@ -39,6 +39,15 @@
                <line x1="8" y1="0" x2="8" y2="4" stroke="${fg}" stroke-width="1"/>
                <line x1="4" y1="4" x2="4" y2="8" stroke="${fg}" stroke-width="1"/>
                <line x1="12" y1="8" x2="12" y2="12" stroke="${fg}" stroke-width="1"/>`;
+    } else if (patternType === 'water') {
+      inner = `<rect x="0" y="0" width="16" height="16" fill="${bg}" opacity="0.85"/>
+               <path d="M1 4 Q4 2 8 4 T15 4" stroke="${fg}" stroke-width="1.2" fill="none" opacity="0.65"/>
+               <path d="M1 10 Q4 8 8 10 T15 10" stroke="${fg}" stroke-width="1.2" fill="none" opacity="0.55"/>`;
+    } else if (patternType === 'pebble') {
+      inner = `<rect x="0" y="0" width="16" height="16" fill="${bg}"/>
+               <rect x="3" y="4" width="4" height="3" rx="1" fill="${fg}"/>
+               <rect x="9" y="5" width="4" height="4" rx="1" fill="${fg}"/>
+               <rect x="5" y="10" width="5" height="3" rx="1" fill="${fg}"/>`;
     } else {
       inner = `<rect x="0" y="0" width="16" height="16" fill="${bg}"/>
                <rect x="1" y="1" width="14" height="14" fill="none" stroke="${fg}" stroke-width="1" opacity="0.4"/>`;
@@ -47,10 +56,6 @@
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
-  // Tạo SVG Data URI cho 3 cấp độ vết nứt khi đập khối:
-  // stage 1 (25%): vết nứt nhỏ ở tâm
-  // stage 2 (50%): vết nứt trung bình lan nhánh
-  // stage 3 (75%): vết nứt lớn chằng chịt sắp vỡ
   function makeCrackStageSvgDataUri(stage) {
     let paths = '';
     if (stage === 1) {
@@ -68,17 +73,19 @@
   }
 
   const CRACK_STAGE_TEXTURES = {
-    0: null, // 0%: Không phủ texture nào hết
-    1: makeCrackStageSvgDataUri(1), // 25%: Vết nứt nhỏ
-    2: makeCrackStageSvgDataUri(2), // 50%: Vết nứt vừa
-    3: makeCrackStageSvgDataUri(3)  // 75%: Vết nứt lớn trước khi sang mức 4 (vỡ block + âm thanh)
+    0: null,
+    1: makeCrackStageSvgDataUri(1),
+    2: makeCrackStageSvgDataUri(2),
+    3: makeCrackStageSvgDataUri(3)
   };
 
   const DEFAULT_TEXTURES = {
     tex_grass_top: { id: 'tex_grass_top', name: 'Cỏ Mặt Trên', color: '#4d9e3f', accent: '#3b7d30', pattern: 'noise', url: makeSvgDataUri('#4d9e3f', '#3b7d30', 'noise') },
     tex_grass_side: { id: 'tex_grass_side', name: 'Cỏ Mặt Bên', color: '#7c5836', accent: '#4d9e3f', pattern: 'grass_side', url: makeSvgDataUri('#7c5836', '#4d9e3f', 'grass_side') },
     tex_dirt: { id: 'tex_dirt', name: 'Đất Nền', color: '#7c5836', accent: '#5e4126', pattern: 'noise', url: makeSvgDataUri('#7c5836', '#5e4126', 'noise') },
-    tex_stone: { id: 'tex_stone', name: 'Đá Xám', color: '#7d848c', accent: '#5a6066', pattern: 'noise', url: makeSvgDataUri('#7d848c', '#5a6066', 'noise') },
+    tex_stone: { id: 'tex_stone', name: 'Đá Nền Núi', color: '#7d848c', accent: '#5a6066', pattern: 'noise', url: makeSvgDataUri('#7d848c', '#5a6066', 'noise') },
+    tex_pebble: { id: 'tex_pebble', name: 'Đá Cuội Nhặt', color: '#94a3b8', accent: '#cbd5e1', pattern: 'pebble', url: makeSvgDataUri('#64748b', '#cbd5e1', 'pebble') },
+    tex_water: { id: 'tex_water', name: 'Nước Hồ / Suối', color: '#0284c7', accent: '#7dd3fc', pattern: 'water', url: makeSvgDataUri('#0284c7', '#7dd3fc', 'water') },
     tex_wood_side: { id: 'tex_wood_side', name: 'Thân Gỗ Bên', color: '#6e4e2e', accent: '#4a331c', pattern: 'wood_side', url: makeSvgDataUri('#6e4e2e', '#4a331c', 'wood_side') },
     tex_wood_top: { id: 'tex_wood_top', name: 'Thân Gỗ Trên', color: '#a67f53', accent: '#6e4e2e', pattern: 'wood_top', url: makeSvgDataUri('#a67f53', '#6e4e2e', 'wood_top') },
     tex_leaves: { id: 'tex_leaves', name: 'Tán Lá Rừng', color: '#2e6f32', accent: '#1e4d21', pattern: 'noise', url: makeSvgDataUri('#2e6f32', '#1e4d21', 'noise') },
