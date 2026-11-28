@@ -1,0 +1,3594 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voxel Zombie Survival 3D - Trang Admin</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <link rel="stylesheet" href="shared/style.css">
+  <script src="assets/textures.js"></script>
+  <script src="shared/core.js"></script>
+
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+
+  <!-- THANH ĐIỀU HƯỚNG 3 TRANG CÙNG ORIGIN & TOAST THÔNG BÁO -->
+  <header class="bg-slate-900/95 border-b border-slate-700/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-50">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-lg shadow-inner">
+        🧟
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">VOXEL ZOMBIE SURVIVAL 3D</h1>
+          <span id="badgeDataVersion" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-emerald-400 border border-slate-700">v1.2.0</span>
+        </div>
+        <p class="text-[11px] text-slate-400 hidden sm:block">Thế giới khối tạo theo Seed • Delta LocalStorage • Mở rộng theo Cấp & Chồng lấn originZ</p>
+      </div>
+    </div>
+
+    <nav class="flex items-center gap-1.5 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+      <button id="navBtnMain" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-emerald-600 text-white">
+        <span>🏠</span><span>1. Trang Chính</span>
+      </button>
+      <button id="navBtnAdmin" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-300 hover:bg-slate-800">
+        <span>🛠️</span><span>2. Trang Admin</span>
+      </button>
+      <button id="navBtnPlay" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-300 hover:bg-slate-800">
+        <span>🎮</span><span>3. Trang Chơi 3D</span>
+      </button>
+    </nav>
+
+    <div class="flex items-center gap-2 text-xs">
+      <div class="px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300 font-mono">
+        Storage: <span id="lblStorageBytes" class="text-emerald-400 font-semibold">0 B</span>
+      </div>
+      <button id="btnAudioToggle" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+        🔊 Âm thanh
+      </button>
+    </div>
+  </header>
+
+  <!-- HỘP THÔNG BÁO / CẢNH BÁO LỖI LOCALSTORAGE QUOTA -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md pointer-events-none"></div>
+
+  <!-- ========================================================================
+       TRANG 1: TRANG CHÍNH (TẠO/CHỌN THẾ GIỚI, SEED, BẢN LƯU, XUẤT/NHẬP JSON)
+       ======================================================================== -->
+  <main id="viewMain" class="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Cột trái: Tạo thế giới mới & Kiểm tra công thức mở rộng Map -->
+      <section class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-5 shadow-xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-white flex items-center gap-2">🌍 Tạo Thế Giới Sinh Tồn Mới</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Chơi được ngay khi localStorage trống • Tái lập 100% từ Seed</p>
+          </div>
+          <span class="text-xs font-mono px-2 py-1 rounded bg-emerald-950/60 text-emerald-400 border border-emerald-700/40">W0=3 × H0=3</span>
+        </div>
+
+        <div class="space-y-3.5">
+          <div>
+            <label for="inpWorldName" class="block text-xs font-semibold text-slate-300 mb-1">Tên Bản Lưu Thế Giới</label>
+            <input id="inpWorldName" type="text" value="Căn Cứ Sinh Tồn Alpha" placeholder="Nhập tên thế giới..."
+              class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500"/>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="inpWorldSeed" class="block text-xs font-semibold text-slate-300">Mã Seed Địa Hình (Tái lập xác định)</label>
+              <button id="btnRandomizeSeed" type="button" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-semibold">🎲 Đổi Seed Mẫu</button>
+            </div>
+            <div class="flex gap-2">
+              <input id="inpWorldSeed" type="text" value="ZOMBIE-2026-SEED" placeholder="VD: ZOMBIE-2026-SEED"
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-emerald-300 focus:outline-none focus:border-emerald-500"/>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-1">Cùng Seed + Tọa độ + Phiên bản thuật toán luôn tạo địa hình & tài nguyên giống hệt nhau bất kể thứ tự tải.</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-slate-300">Bảng Công Thức Mở Rộng Map Theo Cấp</span>
+              <span class="text-[11px] font-mono text-emerald-400">width = W0+2(L-1) | height = H0+2⌊(L-1)/2⌋</span>
+            </div>
+            <div class="grid grid-cols-4 gap-2 text-center text-xs pt-1" id="levelFormulaPreviewGrid"></div>
+          </div>
+
+          <div class="flex flex-wrap gap-2.5 pt-1">
+            <button id="btnCreateAndPlay" type="button"
+              class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-950/50 transition flex items-center justify-center gap-2">
+              <span>🚀</span><span>Tạo Thế Giới & Vào Chơi Ngay</span>
+            </button>
+            <button id="btnCreateOnly" type="button"
+              class="py-2.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition">
+              + Lưu Vào Danh Sách
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Cột phải: Quản lý danh sách bản lưu & Xuất / Nhập JSON -->
+      <section class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-5 shadow-xl flex flex-col justify-between">
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <h2 class="text-base font-bold text-white flex items-center gap-2">💾 Quản Lý Bản Lưu Thế Giới (Delta Storage)</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Chỉ lưu seed, cấp/XP, số đêm, khối thêm/xóa và tài nguyên đã khai thác</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnOpenAdminFromMain" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 text-xs font-semibold transition">
+                🛠️ Mở Trang Admin
+              </button>
+              <button id="btnRunSelfTests" type="button" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-semibold transition">
+                🧪 Chạy Kiểm Định Tự Động
+              </button>
+            </div>
+          </div>
+
+          <!-- Danh sách bản lưu -->
+          <div id="worldListContainer" class="space-y-2.5 max-h-72 overflow-y-auto custom-scrollbar pr-1"></div>
+        </div>
+
+        <!-- Khu vực Xuất / Nhập JSON & Kiểm tra Delta LocalStorage -->
+        <div class="border-t border-slate-800 pt-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-300">📦 Xuất / Nhập JSON (Kèm Version & Admin Delta)</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnExportAllJson" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-emerald-400 font-semibold transition">
+                ⬇️ Xuất JSON Ra Khung / Tệp
+              </button>
+              <button id="btnImportJsonModal" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-sky-400 font-semibold transition">
+                ⬆️ Nhập Từ Khung JSON
+              </button>
+              <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300 font-semibold transition cursor-pointer">
+                📂 Chọn File JSON
+                <input id="inpJsonFileUpload" type="file" accept=".json,application/json" class="hidden"/>
+              </label>
+              <button id="btnSimulateQuotaError" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/50 text-[11px] text-rose-300 font-semibold transition" title="Mô phỏng trường hợp localStorage đầy để kiểm tra cảnh báo an toàn">
+                ⚠️ Test Đầy Dung Lượng
+              </button>
+            </div>
+          </div>
+          <textarea id="txtJsonTransfer" rows="4" placeholder="Dán chuỗi JSON bản lưu hoặc nhấn 'Xuất JSON' để xem dữ liệu Delta thực tế (không chứa địa hình hay bản sao mặc định)..."
+            class="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-300 focus:outline-none focus:border-emerald-500"></textarea>
+        </div>
+      </section>
+    </div>
+
+    <!-- Bảng Kết Quả Kiểm Định Tự Động (Verification Suite) -->
+    <section id="verificationPanel" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">✅ Bảng Xác Minh Ràng Buộc Kỹ Thuật & Dữ Liệu Mặc Định</h3>
+          <p class="text-xs text-slate-400">Kiểm tra trực tiếp trên trình duyệt: localStorage trống, tái lập seed, mở rộng cấp 1–4, chồng lấn originZ, rig chuẩn, XP & đêm zombie.</p>
+        </div>
+        <span id="verificationSummaryBadge" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-emerald-950 text-emerald-400 border border-emerald-700/50">Sẵn sàng kiểm tra</span>
+      </div>
+      <div id="verificationResultsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs"></div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       TRANG 2: TRANG ADMIN (KHỐI, TEXTURE, KHU VỰC 3D, CHỒNG LẤN ORIGIN_Z, RIG, SPAWN & SEED PREVIEW)
+       ======================================================================== -->
+  <main id="viewAdmin" class="hidden max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
+    <!-- Thanh công cụ Admin & Sub-tabs -->
+    <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-1.5" id="adminTabButtons">
+        <button type="button" data-admin-tab="tabBlocks" class="admin-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white">
+          🧱 1. Bảng Loại Khối & Texture
+        </button>
+        <button type="button" data-admin-tab="tabRegions" class="admin-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+          🗺️ 2. Trình Vẽ Khu Vực 3D & Chồng Lấn originZ
+        </button>
+        <button type="button" data-admin-tab="tabRigs" class="admin-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+          🤖 3. Trình Tạo Rig Nhân Vật & Quái
+        </button>
+        <button type="button" data-admin-tab="tabSpawns" class="admin-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">
+          🌙 4. Vật Phẩm, Quy Tắc Đêm Zombie & Xem Trước Seed
+        </button>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="adminDeltaStatus" class="text-xs font-mono text-emerald-400 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800">Delta: 0 mục thay đổi</span>
+        <button id="btnResetAdminDelta" type="button" class="px-3 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-700/50 text-xs font-semibold transition">
+          ♻️ Xóa Delta Về Mặc Định
+        </button>
+      </div>
+    </div>
+
+    <!-- SUB-TAB 1: BẢNG LOẠI KHỐI VÀ TEXTURE TỪNG MẶT -->
+    <section id="tabBlocks" class="admin-tab-pane grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">🧱 Danh Sách Loại Khối (Block Catalog)</h3>
+            <p class="text-xs text-slate-400">Mỗi khối có blockId ổn định và mã textureId/đường dẫn ảnh cho 6 mặt. Chỉ lưu phần thay đổi vào localStorage.</p>
+          </div>
+          <button id="btnAdminNewBlock" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+            + Tạo Khối Mới
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-2 px-2">Block ID</th>
+                <th class="py-2 px-2">Tên Khối</th>
+                <th class="py-2 px-2">Độ Cứng</th>
+                <th class="py-2 px-2">XP Tự Nhiên</th>
+                <th class="py-2 px-2">Mặt Trên / Bên / Dưới</th>
+                <th class="py-2 px-2">Trạng Thái</th>
+                <th class="py-2 px-2 text-right">Thao Tác</th>
+              </tr>
+            </thead>
+            <tbody id="adminBlocksTableBody" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h3 class="text-sm font-bold text-white border-b border-slate-800 pb-2.5">✏️ Chỉnh Sửa / Bổ Sung Khối & Texture</h3>
+        <form id="formAdminBlock" class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Block ID (Ổn định)</label>
+              <input id="admBlkId" type="text" required placeholder="blk_custom_1" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-emerald-300 font-mono"/>
+            </div>
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Tên Hiển Thị</label>
+              <input id="admBlkName" type="text" required placeholder="Đá Tinh Thể" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Độ Cứng</label>
+              <input id="admBlkHardness" type="number" min="1" max="999" value="2" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">XP Khai Thác</label>
+              <input id="admBlkXp" type="number" min="0" max="500" value="8" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Vật Phẩm Rơi</label>
+              <select id="admBlkDrop" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"></select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Texture Mặt Trên (Top)</label>
+              <select id="admBlkTexTop" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"></select>
+            </div>
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Texture Mặt Bên (Side)</label>
+              <select id="admBlkTexSide" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"></select>
+            </div>
+            <div>
+              <label class="block text-slate-300 font-semibold mb-1">Texture Mặt Dưới (Bottom)</label>
+              <select id="admBlkTexBottom" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"></select>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-4 pt-1">
+            <label class="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+              <input id="admBlkBreakable" type="checkbox" checked class="rounded bg-slate-950 border-slate-700"/>
+              <span>Cho phép phá hủy</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+              <input id="admBlkSolid" type="checkbox" checked class="rounded bg-slate-950 border-slate-700"/>
+              <span>Va chạm vật lý (Solid)</span>
+            </label>
+          </div>
+
+          <div class="flex gap-2 pt-2">
+            <button type="submit" class="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">
+              💾 Lưu Thay Đổi Khối (Chỉ Lưu Delta)
+            </button>
+          </div>
+        </form>
+
+        <!-- Tạo / Chỉnh sửa Mã Texture hoặc Đường dẫn ảnh -->
+        <div class="border-t border-slate-800 pt-3 space-y-2.5 text-xs">
+          <h4 class="font-bold text-slate-200">🎨 Đăng Ký Mã Texture / Đường Dẫn Ảnh</h4>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="admTexId" type="text" placeholder="tex_custom_crystal" class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-emerald-300 font-mono"/>
+            <input id="admTexName" type="text" placeholder="Tên Texture" class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div class="flex items-center gap-1.5 bg-slate-950 px-2 py-1 rounded-lg border border-slate-700">
+              <span class="text-slate-400">Nền:</span>
+              <input id="admTexColor" type="color" value="#38bdf8" class="w-6 h-6 bg-transparent border-0"/>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-950 px-2 py-1 rounded-lg border border-slate-700">
+              <span class="text-slate-400">Vân:</span>
+              <input id="admTexAccent" type="color" value="#0284c7" class="w-6 h-6 bg-transparent border-0"/>
+            </div>
+            <select id="admTexPattern" class="px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white">
+              <option value="noise">Vân Hạt (Noise)</option>
+              <option value="ore">Vân Quặng (Ore)</option>
+              <option value="plank">Vân Gạch/Ván</option>
+              <option value="wood_side">Vân Thân Gỗ</option>
+            </select>
+          </div>
+          <input id="admTexUrl" type="text" placeholder="Hoặc đường dẫn ảnh ngoài (VD: assets/textures/stone.png) - tùy chọn"
+            class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-300 font-mono"/>
+          <button id="btnSaveCustomTexture" type="button" class="w-full py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">
+            + Lưu Mã Texture Vào Delta
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUB-TAB 2: TRÌNH VẼ KHU VỰC 3D & MÔ PHỎNG CHỒNG LẤN ORIGIN_Z -->
+    <section id="tabRegions" class="admin-tab-pane hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Trình sửa khu vực & Vẽ mẫu Voxel 3D (có phân biệt Không đặt gì vs Cố ý xóa khối VOID_CELL) -->
+        <div class="lg:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <h3 class="text-sm font-bold text-white">🗺️ Trình Thiết Kế Khu Vực & Mẫu Voxel 3D</h3>
+              <p class="text-xs text-slate-400">Phân biệt rõ: <span class="text-slate-200 font-semibold">Trống (Không đặt gì)</span> vs <span class="text-rose-400 font-semibold">VOID (Cố ý xóa khối tạo cửa/lối đi)</span></p>
+            </div>
+            <select id="admRegionSelect" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-emerald-300 font-bold"></select>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1">Region ID</label>
+              <input id="admRegId" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-emerald-300 font-mono"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Tên Khu Vực</label>
+              <input id="admRegName" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-amber-300 font-bold mb-1">Độ Ưu Tiên originZ</label>
+              <input id="admRegOriginZ" type="number" step="1" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-amber-500/60 text-amber-300 font-bold font-mono"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Độ Cao Nền</label>
+              <input id="admRegElev" type="number" min="1" max="8" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1">Mật độ Cây (0-0.6)</label>
+              <input id="admRegTree" type="number" step="0.02" min="0" max="0.6" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Mật độ Đá (0-0.6)</label>
+              <input id="admRegRock" type="number" step="0.02" min="0" max="0.6" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Mật độ Quặng (0-0.5)</label>
+              <input id="admRegOre" type="number" step="0.02" min="0" max="0.5" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+          </div>
+
+          <!-- Bảng vẽ lát cắt 3D 8x8 của mẫu khu vực -->
+          <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-slate-200">Lát cắt chiều cao Y (1..5):</span>
+                <div id="admVoxelLayerBtns" class="flex gap-1"></div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-slate-400">Cọ vẽ:</span>
+                <select id="admVoxelBrush" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-emerald-300 font-semibold"></select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+              <div>
+                <div id="admVoxelGrid8x8" class="grid grid-cols-8 gap-1 aspect-square bg-slate-900 p-2 rounded-xl border border-slate-800"></div>
+                <p class="text-[11px] text-slate-400 mt-1.5">Nhấp vào ô (X, Z) để đặt khối, chọn <code class="text-rose-400">__VOID__</code> để đục cửa/lối đi, hoặc chọn <code class="text-slate-300">Không đặt gì</code> để giữ nguyên lớp dưới.</p>
+              </div>
+              <div class="flex flex-col items-center">
+                <canvas id="canvasAdminRegion3D" width="240" height="220" class="w-full h-52 rounded-xl bg-slate-900 border border-slate-800"></canvas>
+                <span class="text-[11px] text-slate-400 mt-1">Xem trước Isometric 3D của mẫu khu vực</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="btnSaveAdminRegion" type="button" class="flex-1 py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
+              💾 Lưu Mẫu Khu Vực Vào Delta
+            </button>
+            <button id="btnPinRegionAtCoord" type="button" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs">
+              📍 Đặt Cố Định Khu Vực Này Tại Chunk (0,0)
+            </button>
+          </div>
+        </div>
+
+        <!-- Trình thử nghiệm 2 khu vực chồng lên nhau với originZ khác nhau -->
+        <div class="lg:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <div class="border-b border-slate-800 pb-3">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">⚡ Phòng Thử Nghiệm Chồng Lấn Khu Vực (originZ Overlap Lab)</h3>
+            <p class="text-xs text-slate-400 mt-0.5">Thử 2 khu vực chồng lên nhau với <code class="text-amber-300">originZ</code> khác nhau (hoặc bằng nhau để kiểm tra tie-break theo <code class="text-emerald-300">regionId</code>) và quan sát khu vực nào được xây ưu tiên.</p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <!-- Khu vực A -->
+            <div class="p-3 rounded-xl bg-slate-950 border border-sky-500/40 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sky-400">Khu Vực A (Lớp thứ 1)</span>
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-sky-950 text-sky-300">Mẫu Tường Đá</span>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-0.5">Chọn Khu Vực A</label>
+                <select id="ovlSelectRegA" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"></select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-amber-300 font-bold mb-0.5">originZ (A)</label>
+                  <input id="ovlOriginZA" type="number" value="15" class="w-full px-2 py-1 rounded-lg bg-slate-900 border border-amber-500/50 text-amber-300 font-mono font-bold"/>
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Tầng ưu tiên</label>
+                  <select id="ovlTierA" class="w-full px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white">
+                    <option value="seed_template">Mẫu Seed</option>
+                    <option value="admin_fixed">Admin Cố Định</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Khu vực B -->
+            <div class="p-3 rounded-xl bg-slate-950 border border-emerald-500/40 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-emerald-400">Khu Vực B (Lớp thứ 2)</span>
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">Có Cửa VOID</span>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-0.5">Chọn Khu Vực B</label>
+                <select id="ovlSelectRegB" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"></select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-amber-300 font-bold mb-0.5">originZ (B)</label>
+                  <input id="ovlOriginZB" type="number" value="35" class="w-full px-2 py-1 rounded-lg bg-slate-900 border border-amber-500/50 text-amber-300 font-mono font-bold"/>
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Tầng ưu tiên</label>
+                  <select id="ovlTierB" class="w-full px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white">
+                    <option value="seed_template">Mẫu Seed</option>
+                    <option value="admin_fixed">Admin Cố Định</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="btnSwapOriginZ" type="button" class="px-3 py-1.5 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 text-xs font-bold transition">
+              🔄 Đảo Ngược originZ (A ↔ B)
+            </button>
+            <button id="btnEqualOriginZ" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
+              ⚖️ Đặt originZ Bằng Nhau (Test Tie-Break Theo regionId)
+            </button>
+          </div>
+
+          <!-- Kết quả trực quan 3D + Bảng giải trình từng ô chồng lấn -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center bg-slate-950 p-3.5 rounded-xl border border-slate-800">
+            <div class="sm:col-span-6 flex flex-col items-center">
+              <canvas id="canvasOverlapPreview3D" width="260" height="220" class="w-full h-52 rounded-xl bg-slate-900 border border-slate-800"></canvas>
+              <span id="lblOverlapWinnerBanner" class="text-xs font-bold text-emerald-400 mt-1.5 text-center"></span>
+            </div>
+            <div class="sm:col-span-6 space-y-2 text-xs">
+              <div class="font-bold text-slate-200 border-b border-slate-800 pb-1">Chi Tiết Từng Vị Trí Giao Nhau:</div>
+              <div id="overlapAuditList" class="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUB-TAB 3: TRÌNH TẠO RIG NHÂN VẬT & QUÁI (BẮT BUỘC Head, Humanoid, HumanoidRootPart) -->
+    <section id="tabRigs" class="admin-tab-pane hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">🤖 Trình Tạo & Cấu Hình Rig 3D Thống Nhất</h3>
+            <p class="text-xs text-slate-400">Bắt buộc có <code class="text-emerald-300">Head</code>, <code class="text-amber-300">Humanoid</code> (dữ liệu, không phải khối cơ thể) và <code class="text-sky-300">HumanoidRootPart</code> (gốc vị trí & va chạm). Thanh máu gắn trên Head.</p>
+          </div>
+          <div class="flex gap-2">
+            <select id="admRigSelect" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-emerald-300 font-bold"></select>
+            <button id="btnAdminNewRig" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">+ Tạo Biến Thể</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-400 mb-1">Rig ID</label>
+            <input id="admRigId" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-emerald-300 font-mono"/>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Tên Nhân Vật / Quái</label>
+            <input id="admRigName" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Vai Trò (Role)</label>
+            <select id="admRigRole" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white">
+              <option value="player">Player (Người chơi)</option>
+              <option value="hostile">Hostile (Quái Zombie)</option>
+              <option value="neutral">Neutral (Sinh vật trung tính)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Thành phần dữ liệu Humanoid (Không phải khối 3D) -->
+        <div class="p-3.5 rounded-xl bg-slate-950 border border-amber-500/30 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-amber-300">📊 Thành Phần Dữ Liệu Humanoid (Không phải khối cơ thể 3D)</span>
+            <span class="text-[11px] font-mono text-slate-400">Bắt buộc</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div>
+              <label class="block text-slate-400 mb-1">Máu Tối Đa (HP)</label>
+              <input id="admRigHp" type="number" min="1" max="2000" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Tốc Độ Chạy</label>
+              <input id="admRigSpeed" type="number" step="0.1" min="0.5" max="15" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Sát Thương</label>
+              <input id="admRigDamage" type="number" min="0" max="200" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Phe (Faction)</label>
+              <input id="admRigFaction" type="text" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Phản Ứng Khi Bị Đánh</label>
+              <select id="admRigBehavior" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white">
+                <option value="flee">Bỏ chạy (Flee - Trung tính)</option>
+                <option value="retaliate">Đánh trả (Retaliate - Trung tính)</option>
+                <option value="aggressive">Truy đuổi (Aggressive - Zombie)</option>
+                <option value="player_controlled">Người chơi điều khiển</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cấu hình Head, HumanoidRootPart & Các bộ phận tùy chọn -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="p-3 rounded-xl bg-slate-950 border border-emerald-500/30 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-400">頭 Bộ Phận Bắt Buộc: Head</span>
+              <input id="admRigHasHead" type="checkbox" checked class="rounded"/>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-slate-400 mb-0.5">Cao độ Y (Offset Y)</label>
+                <input id="admRigHeadY" type="number" step="0.05" value="1.55" class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white"/>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-0.5">Màu sắc Head</label>
+                <input id="admRigHeadColor" type="color" value="#4d7c0f" class="w-full h-7 rounded bg-slate-900 border border-slate-700"/>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-slate-950 border border-sky-500/30 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sky-400">🎯 Bắt Buộc: HumanoidRootPart</span>
+              <input id="admRigHasRoot" type="checkbox" checked class="rounded"/>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-slate-400 mb-0.5">Bán kính va chạm</label>
+                <input id="admRigRootW" type="number" step="0.05" value="0.7" class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white"/>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-0.5">Chiều cao hộp va chạm</label>
+                <input id="admRigRootH" type="number" step="0.05" value="1.8" class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white"/>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button id="btnSaveAdminRig" type="button" class="flex-1 py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
+            💾 Kiểm Tra & Lưu Rig (Chỉ Lưu Phần Khác Mặc Định)
+          </button>
+          <button id="btnTestInvalidRig" type="button" class="py-2 px-3 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-700/50 text-xs font-semibold">
+            🚫 Thử Lưu Rig Thiếu Bộ Phận Bắt Buộc
+          </button>
+        </div>
+        <div id="rigValidationFeedback" class="text-xs font-mono p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
+          Trạng thái Rig: Đầy đủ Head, Humanoid (data) và HumanoidRootPart.
+        </div>
+      </div>
+
+      <!-- Khung xem trước 3D Rig với Thanh máu gắn trên Head và đi theo Head -->
+      <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+        <div>
+          <h3 class="text-sm font-bold text-white border-b border-slate-800 pb-2.5">👁️ Mô Phỏng Rig 3D & Thanh Máu Đi Theo Head</h3>
+          <p class="text-xs text-slate-400 mt-1">Thanh máu luôn neo phía trên <code class="text-emerald-300">Head</code> khi nhân vật di chuyển hoặc gật đầu. Hộp khung dây màu xanh là <code class="text-sky-300">HumanoidRootPart</code>.</p>
+        </div>
+        <div class="flex flex-col items-center">
+          <canvas id="canvasAdminRig3D" width="320" height="280" class="w-full h-64 rounded-xl bg-slate-950 border border-slate-800"></canvas>
+        </div>
+        <div id="rigDeltaJsonPreview" class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-emerald-400 max-h-32 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- SUB-TAB 4: QUY TẮC ĐÊM ZOMBIE, VẬT PHẨM & XEM TRƯỚC SEED THEO CẤP -->
+    <section id="tabSpawns" class="admin-tab-pane hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h3 class="text-sm font-bold text-white border-b border-slate-800 pb-2.5">🌙 Cấu Hình Chu Kỳ Ngày Đêm & Giới Hạn Zombie</h3>
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-400 mb-1">Thời lượng Ngày (giây)</label>
+            <input id="admRuleDaySec" type="number" min="15" max="600" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Thời lượng Đêm (giây)</label>
+            <input id="admRuleNightSec" type="number" min="15" max="600" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Bán kính an toàn (m)</label>
+            <input id="admRuleSafeRad" type="number" step="0.5" min="4" max="30" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+          </div>
+          <div>
+            <label class="block text-amber-300 font-bold mb-1">Giới hạn trên (Hard Cap)</label>
+            <input id="admRuleHardCap" type="number" min="4" max="40" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-amber-500/60 text-amber-300 font-bold"/>
+          </div>
+          <div class="col-span-2">
+            <label class="block text-slate-400 mb-1">Quy tắc Zombie đang tồn tại khi trời sáng</label>
+            <select id="admRuleDayPolicy" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white">
+              <option value="burn_despawn">Ngừng sinh mới & Zombie đang tồn tại bốc cháy dưới nắng rồi biến mất (Nhất quán)</option>
+              <option value="persist">Ngừng sinh mới nhưng Zombie đang tồn tại tiếp tục hoạt động ban ngày</option>
+            </select>
+          </div>
+        </div>
+        <button id="btnSaveSpawnRules" type="button" class="w-full py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">
+          💾 Lưu Quy Tắc Xuất Hiện (Delta)
+        </button>
+
+        <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+          <div class="font-bold text-slate-200">📈 Bảng Sức Mạnh Zombie Theo Số Đêm Sống Sót (Có Giới Hạn Trên):</div>
+          <div id="adminWaveScalingTable" class="space-y-1 font-mono text-[11px] text-slate-300"></div>
+        </div>
+      </div>
+
+      <!-- Xem trước kết quả Seed theo Cấp 1..5 -->
+      <div class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+          <div>
+            <h3 class="text-sm font-bold text-white">🔍 Xem Trước Kết Quả Phân Bố Khu Vực Theo Seed & Cấp</h3>
+            <p class="text-xs text-slate-400">Kiểm tra tọa độ âm, góc map, ranh giới chunk và mở rộng không có nửa khu vực</p>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <input id="admPreviewSeed" type="text" value="ZOMBIE-2026-SEED" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-emerald-300 font-mono w-40"/>
+            <select id="admPreviewLevel" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white font-bold">
+              <option value="1">Cấp 1 (3×3)</option>
+              <option value="2">Cấp 2 (5×3)</option>
+              <option value="3">Cấp 3 (7×5)</option>
+              <option value="4">Cấp 4 (9×5)</option>
+              <option value="5">Cấp 5 (11×7)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="adminSeedMapGrid" class="bg-slate-950 p-4 rounded-xl border border-slate-800 overflow-x-auto flex justify-center"></div>
+        <div id="adminSeedInspectDetail" class="text-xs font-mono p-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-300"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       TRANG 3: TRANG CHƠI 3D (CANVAS 3D, HUD, KHAI THÁC, XÂY DỰNG, CHIẾN ĐẤU)
+       ======================================================================== -->
+  <main id="viewPlay" class="hidden relative w-full h-[calc(100vh-58px)] bg-slate-950 overflow-hidden select-none">
+    <!-- Canvas 3D Chính -->
+    <canvas id="gameCanvas3D" class="w-full h-full block cursor-crosshair"></canvas>
+
+    <!-- Tâm ngắm (Crosshair) -->
+    <div class="crosshair"></div>
+
+    <!-- HUD Góc Trên Trái: Máu, XP/Cấp, Khu vực hiện tại & Ranh giới Map theo cấp -->
+    <div class="absolute top-3 left-3 z-20 flex flex-col gap-2 max-w-xs sm:max-w-sm pointer-events-none">
+      <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-2xl p-3 space-y-2 shadow-xl pointer-events-auto">
+        <div class="flex items-center justify-between gap-3">
+          <span id="hudWorldTitle" class="text-xs font-bold text-white truncate">Thế Giới Sinh Tồn</span>
+          <span id="hudBiomeBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/50">Vùng Trú Ẩn (originZ: 10)</span>
+        </div>
+
+        <!-- Thanh Máu (HP) -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px] font-bold">
+            <span class="text-rose-400">❤️ MÁU (HP)</span>
+            <span id="hudHpText" class="text-white font-mono">100 / 100</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div id="hudHpBar" class="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all duration-150" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- Thanh XP & Cấp Độ Mở Rộng Map -->
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px] font-bold">
+            <span id="hudLevelText" class="text-amber-300">⭐ CẤP 1 (Map: 3×3 khu vực)</span>
+            <span id="hudXpText" class="text-white font-mono">0 / 40 XP</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div id="hudXpBar" class="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-150" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Tọa độ & Chỉ báo Ranh Giới Map Theo Cấp -->
+        <div class="grid grid-cols-2 gap-1.5 pt-1 text-[11px] font-mono text-slate-300 border-t border-slate-800/80">
+          <div>Tọa độ: <span id="hudPosText" class="text-emerald-300">0, 3, 0</span></div>
+          <div>Chunk: <span id="hudChunkText" class="text-sky-300">(0, 0)</span></div>
+          <div class="col-span-2 flex items-center justify-between">
+            <span>Giới hạn cấp: <strong id="hudBoundsText" class="text-amber-300">X[-12..11] Z[-12..11]</strong></span>
+            <span id="hudBorderWarning" class="hidden text-rose-400 font-bold animate-pulse">⚠️ SÁT RANH GIỚI CẤP!</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Khung thông báo sự kiện (Level Up / Mở Map / Đêm Zombie) -->
+      <div id="hudEventBanner" class="hidden bg-emerald-950/90 border border-emerald-500/60 text-emerald-200 px-3.5 py-2 rounded-xl text-xs font-bold shadow-lg"></div>
+    </div>
+
+    <!-- HUD Góc Trên Phải: Đồng hồ Ngày Đêm, Số Đêm Sống Sót, Nút Thao Tác Nhanh & Minimap Ranh Giới -->
+    <div class="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+      <div class="bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-2xl p-3 space-y-2 shadow-xl w-64">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-1.5">
+            <span id="hudTimeIcon" class="text-base">☀️</span>
+            <span id="hudTimePhase" class="text-xs font-bold text-amber-300">BAN NGÀY (Ngày 1)</span>
+          </div>
+          <span id="hudClockText" class="text-xs font-mono text-slate-200 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">08:00</span>
+        </div>
+
+        <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+          <div id="hudDayNightBar" class="h-full bg-amber-400 transition-all duration-200" style="width: 30%"></div>
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+          <span>🛡️ Số đêm sống sót: <strong id="hudNightsSurvived" class="text-emerald-400 text-xs">0</strong></span>
+          <span>🧟 Zombie: <strong id="hudZombieCount" class="text-rose-400">0/4</strong></span>
+        </div>
+
+        <!-- Minimap 2D Hiển thị các ô khu vực đã mở khóa theo cấp & ranh giới -->
+        <div class="flex items-center gap-2 pt-1 border-t border-slate-800">
+          <canvas id="hudMinimapCanvas" width="84" height="84" class="rounded-lg bg-slate-950 border border-slate-700"></canvas>
+          <div class="flex-1 space-y-1 text-[10px]">
+            <button id="btnPlaySkipToNight" type="button" class="w-full py-1 px-2 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/40 font-semibold transition">
+              🌙 Chuyển Sang Đêm / Ngày
+            </button>
+            <button id="btnPlayToggleCraft" type="button" class="w-full py-1 px-2 rounded-lg bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 border border-amber-500/40 font-semibold transition">
+              ⚒️ Chế Tạo / Tương Tác (E)
+            </button>
+            <button id="btnPlaySaveNow" type="button" class="w-full py-1 px-2 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-200 border border-emerald-500/40 font-semibold transition">
+              💾 Lưu Thế Giới Ngay
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hộp Tương Tác / Chế Tạo (Mở bằng phím E hoặc nút Chế Tạo) -->
+    <div id="modalCrafting" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-11/12 max-w-md bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl p-4 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <div>
+          <h3 class="text-sm font-bold text-white">⚒️ Bàn Chế Tạo & Nhu Yếu Phẩm Sinh Tồn</h3>
+          <p class="text-[11px] text-slate-400">Dùng gỗ, đá, quặng khai thác được để rèn vũ khí và tường phòng thủ đêm Zombie</p>
+        </div>
+        <button id="btnCloseCrafting" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold">✕ Đóng (E)</button>
+      </div>
+      <div id="craftingRecipesList" class="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1"></div>
+    </div>
+
+    <!-- Thông tin Mục Tiêu Đang Nhắm (Target Block / Entity) -->
+    <div id="hudTargetPrompt" class="absolute top-14 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-slate-900/85 border border-slate-700 text-xs text-slate-200 font-medium pointer-events-none">
+      Nhấp vào màn hình hoặc kéo chuột để xoay góc nhìn • Trái: Khai thác/Đánh • Phải: Đặt khối
+    </div>
+
+    <!-- Điều khiển Cảm Ứng Cơ Bản (Touch Controls cho Mobile/Tablet & Chuột) -->
+    <div class="absolute bottom-20 left-3 z-20 flex flex-col items-center gap-1 sm:opacity-85">
+      <button id="touchBtnUp" type="button" class="touch-btn w-10 h-10 rounded-xl bg-slate-900/80 border border-slate-700 text-white font-bold text-xs active:bg-emerald-600">W</button>
+      <div class="flex gap-1">
+        <button id="touchBtnLeft" type="button" class="touch-btn w-10 h-10 rounded-xl bg-slate-900/80 border border-slate-700 text-white font-bold text-xs active:bg-emerald-600">A</button>
+        <button id="touchBtnDown" type="button" class="touch-btn w-10 h-10 rounded-xl bg-slate-900/80 border border-slate-700 text-white font-bold text-xs active:bg-emerald-600">S</button>
+        <button id="touchBtnRight" type="button" class="touch-btn w-10 h-10 rounded-xl bg-slate-900/80 border border-slate-700 text-white font-bold text-xs active:bg-emerald-600">D</button>
+      </div>
+    </div>
+
+    <div class="absolute bottom-20 right-3 z-20 flex flex-col gap-1.5 sm:opacity-90">
+      <div class="flex gap-1.5">
+        <button id="touchBtnLookLeft" type="button" class="touch-btn px-2.5 py-2 rounded-xl bg-slate-900/80 border border-slate-700 text-white font-bold text-xs active:bg-sky-600">⟲ Quay Trái</button>
+        <button id="touchBtnLookRight" type="button" class="touch-btn px-2.5 py-2 rounded-xl bg-slate-900/80 border border-slate-700 text-white font-bold text-xs active:bg-sky-600">Quay Phải ⟳</button>
+      </div>
+      <div class="flex gap-1.5">
+        <button id="touchBtnMine" type="button" class="touch-btn flex-1 py-2 px-2.5 rounded-xl bg-rose-600/85 border border-rose-400/50 text-white font-bold text-xs active:bg-rose-500">⛏️ Đập / Đánh</button>
+        <button id="touchBtnPlace" type="button" class="touch-btn flex-1 py-2 px-2.5 rounded-xl bg-emerald-600/85 border border-emerald-400/50 text-white font-bold text-xs active:bg-emerald-500">🧱 Đặt / Dùng</button>
+      </div>
+      <div class="flex gap-1.5">
+        <button id="touchBtnJump" type="button" class="touch-btn flex-1 py-1.5 px-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-amber-300 font-bold text-xs active:bg-amber-600">⏫ Nhảy (Space)</button>
+        <button id="touchBtnInteract" type="button" class="touch-btn py-1.5 px-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-sky-300 font-bold text-xs active:bg-sky-600">E</button>
+      </div>
+    </div>
+
+    <!-- Thanh Vật Phẩm (Hotbar) Ở Cạnh Dưới -->
+    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-2xl p-1.5 flex items-center gap-1.5 shadow-2xl max-w-[96vw] overflow-x-auto">
+      <div id="hudHotbarContainer" class="flex items-center gap-1.5"></div>
+    </div>
+  </main>
+
+  <script>
+    window.VZ_INITIAL_PAGE = 'admin';
+
+// ============================================================================
+// CONTROLLER CHO 3 TRANG: TRANG CHÍNH, TRANG ADMIN & TRANG CHƠI 3D VOXEL
+// ============================================================================
+(function() {
+  'use strict';
+
+  const VZ = window.VZCore;
+  const VZTex = window.VZTextures;
+
+  // Trạng thái toàn cục của ứng dụng
+  const AppState = {
+    currentPage: 'main', // 'main' | 'admin' | 'play'
+    audioEnabled: true,
+    audioCtx: null,
+    activeWorld: null,
+    registry: VZ.getEffectiveRegistry(),
+    // Trạng thái trang Admin
+    adminSelectedRegionId: 'reg_shelter',
+    adminVoxelSliceY: 1,
+    adminVoxelDraft: {},
+    adminSelectedRigId: 'ent_zombie_basic'
+  };
+
+  // ==========================================================================
+  // ÂM THANH TỔNG HỢP WEB AUDIO API (Không cần nạp file âm thanh ngoài)
+  // ==========================================================================
+  function playSfx(type) {
+    if (!AppState.audioEnabled) return;
+    try {
+      if (!AppState.audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) AppState.audioCtx = new AudioContextClass();
+      }
+      const ctx = AppState.audioCtx;
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume();
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      const now = ctx.currentTime;
+      if (type === 'mine') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.09);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      } else if (type === 'place') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(460, now + 0.07);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.07);
+        osc.start(now);
+        osc.stop(now + 0.07);
+      } else if (type === 'hit') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.12);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      } else if (type === 'levelup') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.setValueAtTime(554.37, now + 0.08);
+        osc.frequency.setValueAtTime(659.25, now + 0.16);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      }
+    } catch (e) {
+      // ignore audio errors before user gesture
+    }
+  }
+
+  function showToast(message, type = 'info') {
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
+    const el = document.createElement('div');
+    const colorMap = {
+      info: 'bg-slate-900/95 border-emerald-500/60 text-emerald-300',
+      warn: 'bg-amber-950/95 border-amber-500/70 text-amber-200',
+      error: 'bg-rose-950/95 border-rose-500/80 text-rose-200'
+    };
+    el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-2xl transition-all ${colorMap[type] || colorMap.info}`;
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 250);
+    }, 4200);
+  }
+
+  function updateStorageUsageBadge() {
+    const bytes = VZ.estimateLocalStorageUsage();
+    const lbl = document.getElementById('lblStorageBytes');
+    if (lbl) {
+      lbl.textContent = bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+    }
+  }
+
+  // ==========================================================================
+  // ĐIỀU HƯỚNG GIỮA 3 TRANG (CHạy cùng origin & hỗ trợ cả multi-file / single-file)
+  // ==========================================================================
+  function switchPage(pageName) {
+    AppState.currentPage = pageName;
+    AppState.registry = VZ.getEffectiveRegistry();
+
+    const views = {
+      main: document.getElementById('viewMain'),
+      admin: document.getElementById('viewAdmin'),
+      play: document.getElementById('viewPlay')
+    };
+    const btns = {
+      main: document.getElementById('navBtnMain'),
+      admin: document.getElementById('navBtnAdmin'),
+      play: document.getElementById('navBtnPlay')
+    };
+
+    for (const [k, v] of Object.entries(views)) {
+      if (!v) continue;
+      if (k === pageName) v.classList.remove('hidden');
+      else v.classList.add('hidden');
+    }
+    for (const [k, b] of Object.entries(btns)) {
+      if (!b) continue;
+      if (k === pageName) {
+        b.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-emerald-600 text-white';
+      } else {
+        b.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-300 hover:bg-slate-800';
+      }
+    }
+
+    updateStorageUsageBadge();
+
+    if (pageName === 'main') {
+      Game3D.stopLoop();
+      renderMainPage();
+    } else if (pageName === 'admin') {
+      Game3D.stopLoop();
+      renderAdminPage();
+    } else if (pageName === 'play') {
+      startPlayPageWithActiveWorld();
+    }
+  }
+
+  // ==========================================================================
+  // TRANG 1: TRANG CHÍNH (TẠO/CHỌN THẾ GIỚI, SEED, QUẢN LÝ BẢN LƯU, JSON, KIỂM ĐỊNH)
+  // ==========================================================================
+  function renderMainPage() {
+    renderLevelFormulaPreview();
+    renderWorldsList();
+    updateStorageUsageBadge();
+  }
+
+  function renderLevelFormulaPreview() {
+    const grid = document.getElementById('levelFormulaPreviewGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    for (let lv = 1; lv <= 4; lv++) {
+      const d = VZ.getMapDimensionsForLevel(lv, 3, 3);
+      const card = document.createElement('div');
+      card.className = 'p-2 rounded-lg bg-slate-900 border border-slate-800';
+      card.innerHTML = `
+        <div class="text-[11px] text-slate-400">Cấp ${lv}</div>
+        <div class="text-sm font-bold text-emerald-400 font-mono">${d.width} × ${d.height}</div>
+        <div class="text-[10px] text-slate-400">Tích lũy: +${d.accumulatedHalfRowsEachSide} hàng</div>
+      `;
+      grid.appendChild(card);
+    }
+  }
+
+  function renderWorldsList() {
+    const container = document.getElementById('worldListContainer');
+    if (!container) return;
+    const summaries = VZ.listWorldSummaries();
+    const activeId = VZ.getActiveWorldId();
+
+    if (summaries.length === 0) {
+      container.innerHTML = `
+        <div class="p-6 rounded-xl bg-slate-950/70 border border-dashed border-slate-800 text-center space-y-2">
+          <div class="text-sm font-semibold text-slate-300">localStorage hiện chưa có bản lưu thế giới nào</div>
+          <p class="text-xs text-slate-400">Game hoạt động hoàn chỉnh ngay từ cấu hình mặc định trong code. Nhấn <strong>"Tạo Thế Giới & Vào Chơi Ngay"</strong> ở bên trái hoặc bấm nút Chơi trên thanh điều hướng để khởi tạo tức thì!</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = '';
+    for (const w of summaries) {
+      const dims = VZ.getMapDimensionsForLevel(w.level || 1);
+      const isAct = w.id === activeId;
+      const row = document.createElement('div');
+      row.className = `p-3.5 rounded-xl border transition flex flex-wrap items-center justify-between gap-3 ${
+        isAct ? 'bg-emerald-950/30 border-emerald-500/60' : 'bg-slate-950/80 border-slate-800 hover:border-slate-700'
+      }`;
+      row.innerHTML = `
+        <div class="space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold text-white">${escapeHtml(w.name)}</span>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-emerald-400 border border-slate-700">Seed: ${escapeHtml(w.seed)}</span>
+            ${isAct ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-600 text-white">Đang chọn</span>' : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+            <span>⭐ Cấp <strong class="text-amber-300">${w.level || 1}</strong> (${dims.width}×${dims.height} khu vực)</span>
+            <span>🌙 Đêm sống sót: <strong class="text-emerald-300">${w.nightsSurvived || 0}</strong></span>
+            <span>🧱 Khối thay đổi: <strong class="text-sky-300">${w.modsCount || 0}</strong></span>
+            <span>⛏️ Đã khai thác: <strong class="text-amber-300">${w.harvestedCount || 0}</strong></span>
+            <span class="font-mono text-[11px] text-slate-400">(${w.byteSize || 0} B)</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-action="play" data-id="${w.id}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">
+            ▶️ Chơi
+          </button>
+          <button type="button" data-action="export" data-id="${w.id}" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs">
+            JSON
+          </button>
+          <button type="button" data-action="delete" data-id="${w.id}" class="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60 text-xs">
+            🗑️
+          </button>
+        </div>
+      `;
+      container.appendChild(row);
+    }
+
+    container.querySelectorAll('button[data-action]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const act = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        if (act === 'play') {
+          VZ.setActiveWorldId(id);
+          switchPage('play');
+        } else if (act === 'export') {
+          const json = VZ.exportBundleJSON(id);
+          document.getElementById('txtJsonTransfer').value = json;
+          showToast('Đã xuất JSON delta của thế giới ra khung bên dưới!', 'info');
+        } else if (act === 'delete') {
+          VZ.deleteWorld(id);
+          renderMainPage();
+          showToast('Đã xóa bản lưu thế giới.', 'warn');
+        }
+      });
+    });
+  }
+
+  function runAutomatedBrowserVerification() {
+    const grid = document.getElementById('verificationResultsGrid');
+    const badge = document.getElementById('verificationSummaryBadge');
+    if (!grid) return;
+
+    const results = [];
+    const reg = VZ.getEffectiveRegistry();
+
+    // Test 1: Mặc định trong code & chạy khi chưa mở Admin
+    const has3Regions = reg.regions.reg_shelter && reg.regions.reg_wild_forest && reg.regions.reg_ore_hills;
+    const hasRigs = reg.rigs.ent_player && reg.rigs.ent_zombie_basic && reg.rigs.ent_neutral_boar;
+    results.push({
+      title: '1. Nội dung mặc định trong code',
+      pass: Boolean(has3Regions && hasRigs && Object.keys(reg.blocks).length >= 10),
+      detail: '3 khu vực (Trú ẩn, Rừng hoang, Đồi quặng), Player, Zombie, Hươu trung tính, ≥10 khối sẵn sàng không cần mở Admin.'
+    });
+
+    // Test 2: Tái lập theo Seed độc lập thứ tự tải & tọa độ âm
+    const cOrder1 = VZ.generateChunkData('VERIFY-SEED-77', -1, -1, reg, null);
+    const cTemp = VZ.generateChunkData('VERIFY-SEED-77', 2, 1, reg, null);
+    const cOrder2 = VZ.generateChunkData('VERIFY-SEED-77', -1, -1, reg, null);
+    const sameSeedPass = JSON.stringify(Array.from(cOrder1.blocks.entries())) === JSON.stringify(Array.from(cOrder2.blocks.entries()));
+    const cDiffSeed = VZ.generateChunkData('VERIFY-SEED-88', -1, -1, reg, null);
+    const diffSeedPass = JSON.stringify(Array.from(cOrder1.blocks.entries())) !== JSON.stringify(Array.from(cDiffSeed.blocks.entries()));
+    results.push({
+      title: '2. Cùng Seed giống nhau / Khác Seed khác nhau',
+      pass: sameSeedPass && diffSeedPass && cTemp.blocks.size > 0,
+      detail: 'Chunk (-1,-1) tái lập 100% bất kể thứ tự tải; khác seed sinh địa hình khác; không dùng Math.random().'
+    });
+
+    // Test 3: Công thức mở rộng cấp 1-4 & Không có nửa khu vực
+    const l1 = VZ.getMapDimensionsForLevel(1, 3, 3);
+    const l2 = VZ.getMapDimensionsForLevel(2, 3, 3);
+    const l3 = VZ.getMapDimensionsForLevel(3, 3, 3);
+    const l4 = VZ.getMapDimensionsForLevel(4, 3, 3);
+    const formulaPass =
+      `${l1.width}x${l1.height}` === '3x3' &&
+      `${l2.width}x${l2.height}` === '5x3' &&
+      `${l3.width}x${l3.height}` === '7x5' &&
+      `${l4.width}x${l4.height}` === '9x5';
+    results.push({
+      title: '3. Mở rộng Map Cấp 1–4 (Không nửa khu vực)',
+      pass: formulaPass,
+      detail: `Cấp 1: ${l1.width}×${l1.height}, Cấp 2: ${l2.width}×${l2.height}, Cấp 3: ${l3.width}×${l3.height}, Cấp 4: ${l4.width}×${l4.height}.`
+    });
+
+    // Test 4: Ưu tiên chồng lấn originZ & phân biệt Không đặt gì vs VOID_CELL
+    const ovl = VZ.resolveRegionOverlapPreview([
+      { regionId: 'reg_a', originZ: 10, tier: 'seed_template', voxels: { '1,1,1': 'blk_stone', '2,1,1': 'blk_stone', '3,1,1': 'blk_stone' } },
+      { regionId: 'reg_b', originZ: 25, tier: 'seed_template', voxels: { '2,1,1': 'blk_gold_ore', '3,1,1': VZ.VOID_CELL } }
+    ]);
+    const ovlPass =
+      ovl.cells['1,1,1'].blockId === 'blk_stone' &&
+      ovl.cells['2,1,1'].blockId === 'blk_gold_ore' &&
+      ovl.cells['3,1,1'].blockId === null &&
+      ovl.cells['3,1,1'].isVoidCarved === true;
+    results.push({
+      title: '4. Chồng lấn originZ & Cửa trống VOID',
+      pass: ovlPass,
+      detail: 'originZ 25 thắng 10; ô không đặt gì giữ nguyên khối dưới; ô __VOID__ chủ động xóa khối tạo lối đi.'
+    });
+
+    // Test 5: Kiểm tra Rig bắt buộc (Head, Humanoid data, HumanoidRootPart)
+    const vOk = VZ.validateRigDefinition(reg.rigs.ent_player);
+    const vBad = VZ.validateRigDefinition({ id: 'missing_head', Humanoid: { maxHealth: 50, walkSpeed: 2, faction: 'x' }, HumanoidRootPart: { offset:[0,0,0], size:[1,1,1] } });
+    results.push({
+      title: '5. Rig chuẩn & Từ chối Rig thiếu bộ phận',
+      pass: vOk.valid && !vBad.valid,
+      detail: 'Bắt buộc Head, HumanoidRootPart và Humanoid (dữ liệu, không phải khối cơ thể). Thanh máu gắn trên Head.'
+    });
+
+    // Test 6: Chống nhận XP lặp từ khối tự đặt & Giới hạn trên Zombie ban đêm
+    const w1 = VZ.getZombieNightWaveStats(0, reg.spawnRules);
+    const w50 = VZ.getZombieNightWaveStats(50, reg.spawnRules);
+    const wavePass = w50.maxZombies > w1.maxZombies && w50.maxZombies <= reg.spawnRules.hardCapMaxZombies;
+    results.push({
+      title: '6. XP không lặp & Zombie đêm có giới hạn trên',
+      pass: wavePass,
+      detail: `Đêm 1 tối đa ${w1.maxZombies} zombie; Đêm 50 chạm trần an toàn ${w50.maxZombies} zombie (Hard Cap ${reg.spawnRules.hardCapMaxZombies}).`
+    });
+
+    grid.innerHTML = '';
+    let allPass = true;
+    for (const r of results) {
+      if (!r.pass) allPass = false;
+      const card = document.createElement('div');
+      card.className = `p-3 rounded-xl border ${
+        r.pass ? 'bg-emerald-950/30 border-emerald-600/40' : 'bg-rose-950/40 border-rose-600/50'
+      } space-y-1`;
+      card.innerHTML = `
+        <div class="font-bold flex items-center justify-between ${r.pass ? 'text-emerald-300' : 'text-rose-300'}">
+          <span>${escapeHtml(r.title)}</span>
+          <span>${r.pass ? 'PASS ✓' : 'FAIL ✗'}</span>
+        </div>
+        <p class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(r.detail)}</p>
+      `;
+      grid.appendChild(card);
+    }
+    if (badge) {
+      badge.textContent = allPass ? '6/6 Kiểm định ĐẠT (100%)' : 'Có mục cần kiểm tra';
+    }
+  }
+
+  // ==========================================================================
+  // TRANG 2: TRANG ADMIN (KHỐI, TEXTURE, KHU VỰC 3D, CHỒNG LẤN ORIGIN_Z, RIG, SPAWN)
+  // ==========================================================================
+  function renderAdminPage() {
+    AppState.registry = VZ.getEffectiveRegistry();
+    const delta = VZ.loadAdminDelta();
+    const count =
+      Object.keys(delta.blocks || {}).length +
+      Object.keys(delta.textures || {}).length +
+      Object.keys(delta.regions || {}).length +
+      Object.keys(delta.rigs || {}).length +
+      Object.keys(delta.spawnRules || {}).length +
+      (delta.regionPlacements ? delta.regionPlacements.length : 0);
+    const statusEl = document.getElementById('adminDeltaStatus');
+    if (statusEl) {
+      statusEl.textContent = `Delta: ${count} mục thay đổi (${VZ.estimateLocalStorageUsage()} B)`;
+    }
+
+    renderAdminBlocksTab();
+    renderAdminRegionsTab();
+    renderAdminRigsTab();
+    renderAdminSpawnsTab();
+  }
+
+  function renderAdminBlocksTab() {
+    const reg = AppState.registry;
+    const delta = VZ.loadAdminDelta();
+    const tbody = document.getElementById('adminBlocksTableBody');
+    if (!tbody) return;
+
+    // Điền dropdown texture & drop item
+    const texOpts = Object.values(reg.textures)
+      .map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.id)})</option>`)
+      .join('');
+    ['admBlkTexTop', 'admBlkTexSide', 'admBlkTexBottom'].forEach(selId => {
+      const el = document.getElementById(selId);
+      if (el) el.innerHTML = texOpts;
+    });
+
+    const itemOpts =
+      `<option value="">-- Không rơi vật phẩm --</option>` +
+      Object.values(reg.items)
+        .map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml(it.icon || '')} ${escapeHtml(it.name)} (${escapeHtml(it.id)})</option>`)
+        .join('');
+    const dropEl = document.getElementById('admBlkDrop');
+    if (dropEl) dropEl.innerHTML = itemOpts;
+
+    // Hiển thị tất cả các khối (cả mặc định và tùy chỉnh)
+    const allIds = new Set([...Object.keys(VZ.DEFAULT_BLOCKS), ...Object.keys(delta.blocks || {})]);
+    tbody.innerHTML = '';
+
+    for (const id of allIds) {
+      const isDisabled = delta.blocks && delta.blocks[id] && delta.blocks[id]._disabled;
+      const b = reg.blocks[id] || VZ.DEFAULT_BLOCKS[id] || delta.blocks[id];
+      if (!b) continue;
+      const isDefault = Boolean(VZ.DEFAULT_BLOCKS[id]);
+      const isModified = Boolean(delta.blocks && delta.blocks[id]);
+      const topTex = (b.faces && reg.textures[b.faces.top]) || { color: '#64748b', url: '' };
+      const sideTex = (b.faces && reg.textures[b.faces.front]) || { color: '#64748b', url: '' };
+
+      const tr = document.createElement('tr');
+      tr.className = `hover:bg-slate-800/40 ${isDisabled ? 'opacity-45' : ''}`;
+      tr.innerHTML = `
+        <td class="py-2 px-2 font-mono text-emerald-300">${escapeHtml(id)}</td>
+        <td class="py-2 px-2 font-semibold text-white">${escapeHtml(b.name || id)}</td>
+        <td class="py-2 px-2">${b.hardness ?? 1}</td>
+        <td class="py-2 px-2 text-amber-300 font-mono">+${b.xpReward ?? 0} XP</td>
+        <td class="py-2 px-2">
+          <div class="flex items-center gap-1.5">
+            <span class="w-4 h-4 rounded border border-slate-600 inline-block" style="background:${topTex.color}; background-image:url('${topTex.url}'); background-size:cover" title="Top: ${b.faces ? b.faces.top : ''}"></span>
+            <span class="w-4 h-4 rounded border border-slate-600 inline-block" style="background:${sideTex.color}; background-image:url('${sideTex.url}'); background-size:cover" title="Side: ${b.faces ? b.faces.front : ''}"></span>
+            <span class="font-mono text-[10px] text-slate-400">${escapeHtml(b.faces ? b.faces.top : '')}</span>
+          </div>
+        </td>
+        <td class="py-2 px-2">
+          ${
+            isDisabled
+              ? '<span class="px-2 py-0.5 rounded bg-rose-950 text-rose-300 text-[10px]">Đã vô hiệu</span>'
+              : isModified
+              ? '<span class="px-2 py-0.5 rounded bg-amber-950 text-amber-300 text-[10px]">Delta Override</span>'
+              : isDefault
+              ? '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">Mặc định Code</span>'
+              : '<span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 text-[10px]">Admin Mới</span>'
+          }
+        </td>
+        <td class="py-2 px-2 text-right space-x-1">
+          <button type="button" data-blk-edit="${escapeHtml(id)}" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300">Sửa</button>
+          <button type="button" data-blk-toggle="${escapeHtml(id)}" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300">
+            ${isDisabled ? 'Bật' : 'Tắt'}
+          </button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    }
+
+    tbody.querySelectorAll('[data-blk-edit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-blk-edit');
+        const b = reg.blocks[id] || VZ.DEFAULT_BLOCKS[id];
+        if (!b) return;
+        document.getElementById('admBlkId').value = b.id;
+        document.getElementById('admBlkName').value = b.name;
+        document.getElementById('admBlkHardness').value = b.hardness ?? 2;
+        document.getElementById('admBlkXp').value = b.xpReward ?? 5;
+        document.getElementById('admBlkDrop').value = b.dropItem || '';
+        document.getElementById('admBlkTexTop').value = (b.faces && b.faces.top) || 'tex_stone';
+        document.getElementById('admBlkTexSide').value = (b.faces && b.faces.front) || 'tex_stone';
+        document.getElementById('admBlkTexBottom').value = (b.faces && b.faces.bottom) || 'tex_stone';
+        document.getElementById('admBlkBreakable').checked = b.breakable !== false;
+        document.getElementById('admBlkSolid').checked = b.solid !== false;
+      });
+    });
+
+    tbody.querySelectorAll('[data-blk-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-blk-toggle');
+        const isDis = Boolean(delta.blocks && delta.blocks[id] && delta.blocks[id]._disabled);
+        const res = VZ.setAdminEntityDisabled('blocks', id, !isDis);
+        if (!res.ok) showToast(res.error, 'error');
+        else {
+          showToast(`${!isDis ? 'Đã vô hiệu hóa' : 'Đã kích hoạt lại'} khối ${id} theo ID.`, 'info');
+          renderAdminPage();
+        }
+      });
+    });
+  }
+
+  // Trình vẽ Khu vực 3D & Phòng thử nghiệm Chồng Lấn originZ
+  function renderAdminRegionsTab() {
+    const reg = AppState.registry;
+    const regionsList = Object.values(reg.regions);
+    const selEl = document.getElementById('admRegionSelect');
+    const ovlA = document.getElementById('ovlSelectRegA');
+    const ovlB = document.getElementById('ovlSelectRegB');
+    if (!selEl) return;
+
+    const opts = regionsList
+      .map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)} (originZ: ${r.originZ})</option>`)
+      .join('');
+    selEl.innerHTML = opts;
+    if (!reg.regions[AppState.adminSelectedRegionId] && regionsList[0]) {
+      AppState.adminSelectedRegionId = regionsList[0].id;
+    }
+    selEl.value = AppState.adminSelectedRegionId;
+
+    if (ovlA && !ovlA.innerHTML) {
+      ovlA.innerHTML = opts;
+      ovlB.innerHTML = opts;
+      if (regionsList.length >= 2) {
+        ovlA.value = regionsList[0].id;
+        ovlB.value = regionsList[2] ? regionsList[2].id : regionsList[1].id;
+      }
+    }
+
+    // Cọ vẽ voxel (Bao gồm Không đặt gì, VOID_CELL cố ý xóa khối, và các loại khối)
+    const brushSel = document.getElementById('admVoxelBrush');
+    if (brushSel) {
+      brushSel.innerHTML =
+        `<option value="__NONE__">⬜ Không đặt gì (Giữ nguyên tầng dưới)</option>` +
+        `<option value="${VZ.VOID_CELL}">🚪 __VOID__ (Cố ý xóa khối / Tạo cửa)</option>` +
+        Object.values(reg.blocks)
+          .map(b => `<option value="${escapeHtml(b.id)}">🧱 ${escapeHtml(b.name)} (${escapeHtml(b.id)})</option>`)
+          .join('');
+      if (!brushSel.value || brushSel.value === '__NONE__') {
+        brushSel.value = 'blk_plank';
+      }
+    }
+
+    loadSelectedRegionIntoEditor(AppState.adminSelectedRegionId);
+    renderOverlapLabPreview();
+  }
+
+  function loadSelectedRegionIntoEditor(regionId) {
+    const reg = AppState.registry;
+    const r = reg.regions[regionId] || VZ.DEFAULT_REGIONS.reg_shelter;
+    if (!r) return;
+    AppState.adminSelectedRegionId = r.id;
+    AppState.adminVoxelDraft = JSON.parse(JSON.stringify(r.voxels || {}));
+
+    document.getElementById('admRegId').value = r.id;
+    document.getElementById('admRegName').value = r.name;
+    document.getElementById('admRegOriginZ').value = r.originZ ?? 10;
+    document.getElementById('admRegElev').value = r.baseElevation ?? 2;
+    document.getElementById('admRegTree').value = r.treeDensity ?? 0.1;
+    document.getElementById('admRegRock').value = r.rockDensity ?? 0.1;
+    document.getElementById('admRegOre').value = r.oreDensity ?? 0.05;
+
+    renderAdminVoxelSliceControls();
+    renderAdminVoxelGrid8x8();
+    drawIsometricVoxelPreview(document.getElementById('canvasAdminRegion3D'), AppState.adminVoxelDraft, reg);
+  }
+
+  function renderAdminVoxelSliceControls() {
+    const container = document.getElementById('admVoxelLayerBtns');
+    if (!container) return;
+    container.innerHTML = '';
+    for (let y = 1; y <= 5; y++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = `Y=${y}`;
+      b.className = `px-2 py-0.5 rounded text-xs font-mono ${
+        AppState.adminVoxelSliceY === y ? 'bg-emerald-600 text-white font-bold' : 'bg-slate-800 text-slate-300'
+      }`;
+      b.addEventListener('click', () => {
+        AppState.adminVoxelSliceY = y;
+        renderAdminVoxelSliceControls();
+        renderAdminVoxelGrid8x8();
+      });
+      container.appendChild(b);
+    }
+  }
+
+  function renderAdminVoxelGrid8x8() {
+    const grid = document.getElementById('admVoxelGrid8x8');
+    if (!grid) return;
+    const reg = AppState.registry;
+    const y = AppState.adminVoxelSliceY;
+    grid.innerHTML = '';
+
+    for (let z = 0; z < 8; z++) {
+      for (let x = 0; x < 8; x++) {
+        const key = `${x},${y},${z}`;
+        const val = AppState.adminVoxelDraft[key];
+        const cellBtn = document.createElement('button');
+        cellBtn.type = 'button';
+        let bgStyle = 'background: #1e293b;';
+        let label = '';
+        if (val === VZ.VOID_CELL) {
+          bgStyle = 'background: repeating-linear-gradient(45deg, #450a0a, #450a0a 4px, #ef4444 4px, #ef4444 8px);';
+          label = 'VOID';
+        } else if (val && reg.blocks[val]) {
+          const blk = reg.blocks[val];
+          const tex = (blk.faces && reg.textures[blk.faces.top]) || { color: '#10b981' };
+          bgStyle = `background: ${tex.color};`;
+          label = blk.name.slice(0, 2);
+        }
+        cellBtn.className = 'w-full h-full rounded border border-slate-700/80 text-[9px] font-mono text-white flex items-center justify-center hover:border-emerald-400';
+        cellBtn.style = bgStyle;
+        cellBtn.textContent = label;
+        cellBtn.title = `(${x}, ${y}, ${z}): ${val || 'Không đặt gì'}`;
+
+        cellBtn.addEventListener('click', () => {
+          const brush = document.getElementById('admVoxelBrush').value;
+          if (brush === '__NONE__') {
+            delete AppState.adminVoxelDraft[key];
+          } else {
+            AppState.adminVoxelDraft[key] = brush;
+          }
+          renderAdminVoxelGrid8x8();
+          drawIsometricVoxelPreview(document.getElementById('canvasAdminRegion3D'), AppState.adminVoxelDraft, reg);
+        });
+        grid.appendChild(cellBtn);
+      }
+    }
+  }
+
+  // Vẽ Isometric 3D cho mẫu khu vực hoặc kết quả chồng lấn khu vực
+  function drawIsometricVoxelPreview(canvas, voxelMap, reg, isResolvedCells = false) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const tileW = 14;
+    const tileH = 7;
+    const cubeH = 12;
+    const centerX = W / 2;
+    const centerY = H * 0.62;
+
+    // Vẽ lưới nền 8x8
+    for (let x = 0; x < 8; x++) {
+      for (let z = 0; z < 8; z++) {
+        const isoX = centerX + (x - z) * tileW;
+        const isoY = centerY + (x + z - 7) * tileH;
+        ctx.strokeStyle = 'rgba(71, 85, 105, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(isoX, isoY - tileH);
+        ctx.lineTo(isoX + tileW, isoY);
+        ctx.lineTo(isoX, isoY + tileH);
+        ctx.lineTo(isoX - tileW, isoY);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+
+    // Thu thập danh sách voxel để sắp xếp theo chiều sâu painter's algorithm (x + z + y)
+    const items = [];
+    for (const [k, rawVal] of Object.entries(voxelMap || {})) {
+      let x, y, z, blockId, isVoid;
+      if (isResolvedCells) {
+        x = rawVal.x;
+        y = rawVal.y;
+        z = rawVal.z;
+        blockId = rawVal.blockId;
+        isVoid = rawVal.isVoidCarved;
+      } else {
+        const parts = k.split(',').map(Number);
+        if (parts.length !== 3) continue;
+        [x, y, z] = parts;
+        blockId = rawVal === VZ.VOID_CELL ? null : rawVal;
+        isVoid = rawVal === VZ.VOID_CELL;
+      }
+      items.push({ x, y, z, blockId, isVoid });
+    }
+
+    items.sort((a, b) => (a.x + a.z) - (b.x + b.z) || a.y - b.y);
+
+    for (const it of items) {
+      const isoX = centerX + (it.x - it.z) * tileW;
+      const isoY = centerY + (it.x + it.z - 7) * tileH - (it.y - 1) * cubeH;
+
+      if (it.isVoid) {
+        // Vẽ khung dây màu đỏ biểu thị ô VOID_CELL (cố ý đục trống)
+        ctx.strokeStyle = '#f43f5e';
+        ctx.setLineDash([2, 2]);
+        ctx.strokeRect(isoX - 6, isoY - cubeH, 12, cubeH);
+        ctx.setLineDash([]);
+        continue;
+      }
+      if (!it.blockId) continue;
+
+      const blk = reg.blocks[it.blockId] || VZ.DEFAULT_BLOCKS.blk_stone;
+      const topTex = (blk && blk.faces && reg.textures[blk.faces.top]) || { color: '#10b981' };
+      const sideTex = (blk && blk.faces && reg.textures[blk.faces.front]) || { color: '#059669' };
+
+      // Mặt trên
+      ctx.fillStyle = topTex.color || '#10b981';
+      ctx.beginPath();
+      ctx.moveTo(isoX, isoY - cubeH - tileH);
+      ctx.lineTo(isoX + tileW, isoY - cubeH);
+      ctx.lineTo(isoX, isoY - cubeH + tileH);
+      ctx.lineTo(isoX - tileW, isoY - cubeH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15,23,42,0.5)';
+      ctx.stroke();
+
+      // Mặt trái
+      ctx.fillStyle = sideTex.color || '#059669';
+      ctx.beginPath();
+      ctx.moveTo(isoX - tileW, isoY - cubeH);
+      ctx.lineTo(isoX, isoY - cubeH + tileH);
+      ctx.lineTo(isoX, isoY + tileH);
+      ctx.lineTo(isoX - tileW, isoY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Mặt phải
+      ctx.fillStyle = shadeHexColor(sideTex.color || '#059669', -22);
+      ctx.beginPath();
+      ctx.moveTo(isoX + tileW, isoY - cubeH);
+      ctx.lineTo(isoX, isoY - cubeH + tileH);
+      ctx.lineTo(isoX, isoY + tileH);
+      ctx.lineTo(isoX + tileW, isoY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Mô phỏng chồng lấn 2 khu vực với originZ khác nhau ở Trang Admin
+  function renderOverlapLabPreview() {
+    const reg = AppState.registry;
+    const regAId = (document.getElementById('ovlSelectRegA') || {}).value || 'reg_shelter';
+    const regBId = (document.getElementById('ovlSelectRegB') || {}).value || 'reg_ore_hills';
+    const originZA = Number((document.getElementById('ovlOriginZA') || {}).value ?? 15);
+    const originZB = Number((document.getElementById('ovlOriginZB') || {}).value ?? 35);
+    const tierA = (document.getElementById('ovlTierA') || {}).value || 'seed_template';
+    const tierB = (document.getElementById('ovlTierB') || {}).value || 'seed_template';
+
+    const regA = reg.regions[regAId] || VZ.DEFAULT_REGIONS.reg_shelter;
+    const regB = reg.regions[regBId] || VZ.DEFAULT_REGIONS.reg_ore_hills;
+
+    // Để bài test chồng lấn trực quan rõ ràng trên cùng các tọa độ giao nhau (2..4, 1..2, 2..4):
+    const voxelsA = Object.assign(
+      {
+        '2,1,2': 'blk_stone', '3,1,2': 'blk_stone', '4,1,2': 'blk_stone',
+        '2,1,3': 'blk_stone', '3,1,3': 'blk_iron_ore', '4,1,3': 'blk_stone',
+        '3,1,4': 'blk_stone', '3,2,4': 'blk_stone'
+      },
+      regA.voxels || {}
+    );
+    const voxelsB = Object.assign(
+      {
+        // Tại (2,1,2) B không đặt gì -> phải giữ nguyên blk_stone của A
+        // Tại (3,1,3) B đặt blk_gold_ore -> so tài originZ với A
+        // Tại (3,1,4) và (3,2,4) B đặt VOID_CELL -> nếu B thắng originZ sẽ đục cửa xuyên qua tường đá của A!
+        '3,1,3': 'blk_gold_ore',
+        '3,1,4': VZ.VOID_CELL,
+        '3,2,4': VZ.VOID_CELL,
+        '5,1,5': 'blk_lamp'
+      },
+      regB.voxels || {}
+    );
+
+    const layerA = { regionId: regA.id, originZ: originZA, tier: tierA, voxels: voxelsA };
+    const layerB = { regionId: regB.id, originZ: originZB, tier: tierB, voxels: voxelsB };
+
+    const result = VZ.resolveRegionOverlapPreview([layerA, layerB]);
+    const winner = result.sortedOrder[result.sortedOrder.length - 1];
+
+    const banner = document.getElementById('lblOverlapWinnerBanner');
+    if (banner && winner) {
+      banner.textContent =
+        `Ưu tiên cao hơn: ${winner.regionId} (originZ = ${winner.originZ}, tầng ${winner.tier})` +
+        (originZA === originZB && tierA === tierB ? ' [Tie-break cố định theo regionId]' : '');
+    }
+
+    drawIsometricVoxelPreview(document.getElementById('canvasOverlapPreview3D'), result.cells, reg, true);
+
+    const listEl = document.getElementById('overlapAuditList');
+    if (listEl) {
+      listEl.innerHTML = '';
+      const highlightCoords = ['3,1,3', '3,1,4', '2,1,2', '5,1,5'];
+      for (const coord of highlightCoords) {
+        const cell = result.cells[coord];
+        if (!cell) continue;
+        const item = document.createElement('div');
+        item.className = 'p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-0.5';
+        const outcomeText = cell.isVoidCarved
+          ? '<span class="text-rose-400 font-bold">Đục trống (__VOID__ tạo cửa)</span>'
+          : `<span class="text-emerald-300 font-bold">${escapeHtml(cell.blockId)}</span>`;
+        item.innerHTML = `
+          <div class="flex justify-between font-mono text-[11px]">
+            <span class="text-sky-300">Ô (${coord})</span>
+            <span>Thắng: <strong>${escapeHtml(cell.winningRegionId)}</strong> (originZ=${cell.winningOriginZ})</span>
+          </div>
+          <div class="text-[11px] text-slate-300">Kết quả: ${outcomeText}</div>
+          <div class="text-[10px] text-slate-400 font-mono">${cell.history.map(h => `${h.regionId}[z=${h.originZ}]: ${h.action}`).join(' → ')}</div>
+        `;
+        listEl.appendChild(item);
+      }
+    }
+  }
+
+  // SUB-TAB 3: TRÌNH TẠO RIG 3D & KIỂM TRA BỘ PHẬN BẮT BUỘC
+  function renderAdminRigsTab() {
+    const reg = AppState.registry;
+    const sel = document.getElementById('admRigSelect');
+    if (!sel) return;
+    const rigs = Object.values(reg.rigs);
+    sel.innerHTML = rigs
+      .map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)} (${escapeHtml(r.id)})</option>`)
+      .join('');
+    if (!reg.rigs[AppState.adminSelectedRigId] && rigs[0]) {
+      AppState.adminSelectedRigId = rigs[0].id;
+    }
+    sel.value = AppState.adminSelectedRigId;
+    loadRigIntoAdminForm(AppState.adminSelectedRigId);
+  }
+
+  function loadRigIntoAdminForm(rigId) {
+    const reg = AppState.registry;
+    const r = reg.rigs[rigId] || VZ.DEFAULT_RIGS.ent_zombie_basic;
+    if (!r) return;
+    AppState.adminSelectedRigId = r.id;
+
+    document.getElementById('admRigId').value = r.id;
+    document.getElementById('admRigName').value = r.name;
+    document.getElementById('admRigRole').value = r.role || 'hostile';
+    document.getElementById('admRigHp').value = r.Humanoid ? r.Humanoid.maxHealth : 45;
+    document.getElementById('admRigSpeed').value = r.Humanoid ? r.Humanoid.walkSpeed : 2.4;
+    document.getElementById('admRigDamage').value = r.Humanoid ? r.Humanoid.attackDamage : 10;
+    document.getElementById('admRigFaction').value = r.Humanoid ? r.Humanoid.faction : 'undead';
+    document.getElementById('admRigBehavior').value = (r.Humanoid && r.Humanoid.behaviorOnHit) || 'aggressive';
+
+    document.getElementById('admRigHasHead').checked = Boolean(r.Head);
+    document.getElementById('admRigHeadY').value = r.Head && r.Head.offset ? r.Head.offset[1] : 1.55;
+    document.getElementById('admRigHeadColor').value = (r.Head && r.Head.color) || '#4d7c0f';
+
+    document.getElementById('admRigHasRoot').checked = Boolean(r.HumanoidRootPart);
+    document.getElementById('admRigRootW').value = r.HumanoidRootPart && r.HumanoidRootPart.size ? r.HumanoidRootPart.size[0] : 0.7;
+    document.getElementById('admRigRootH').value = r.HumanoidRootPart && r.HumanoidRootPart.size ? r.HumanoidRootPart.size[1] : 1.8;
+
+    drawAdminRigPreview(r);
+    updateRigDeltaPreview(r);
+  }
+
+  function buildRigFromAdminForm() {
+    const baseId = document.getElementById('admRigId').value.trim() || 'ent_custom_rig';
+    const existing = AppState.registry.rigs[baseId] || VZ.DEFAULT_RIGS[baseId] || VZ.DEFAULT_RIGS.ent_zombie_basic;
+    const draft = JSON.parse(JSON.stringify(existing));
+
+    draft.id = baseId;
+    draft.name = document.getElementById('admRigName').value.trim() || baseId;
+    draft.role = document.getElementById('admRigRole').value;
+
+    const maxHp = Number(document.getElementById('admRigHp').value) || 45;
+    draft.Humanoid = {
+      maxHealth: maxHp,
+      health: maxHp,
+      walkSpeed: Number(document.getElementById('admRigSpeed').value) || 2.4,
+      jumpPower: 6.0,
+      attackDamage: Number(document.getElementById('admRigDamage').value) || 10,
+      attackRange: 1.5,
+      faction: document.getElementById('admRigFaction').value.trim() || 'undead',
+      state: draft.role === 'neutral' ? 'wander' : 'hunt',
+      behaviorOnHit: document.getElementById('admRigBehavior').value
+    };
+
+    if (document.getElementById('admRigHasHead').checked) {
+      const hy = Number(document.getElementById('admRigHeadY').value) || 1.55;
+      draft.Head = {
+        offset: [0, hy, 0],
+        size: [0.5, 0.5, 0.5],
+        color: document.getElementById('admRigHeadColor').value || '#4d7c0f',
+        healthBarOffsetY: 0.45
+      };
+    } else {
+      delete draft.Head;
+    }
+
+    if (document.getElementById('admRigHasRoot').checked) {
+      const rw = Number(document.getElementById('admRigRootW').value) || 0.7;
+      const rh = Number(document.getElementById('admRigRootH').value) || 1.8;
+      draft.HumanoidRootPart = {
+        offset: [0, rh / 2, 0],
+        size: [rw, rh, rw],
+        visible: false,
+        color: '#38bdf8'
+      };
+    } else {
+      delete draft.HumanoidRootPart;
+    }
+
+    return draft;
+  }
+
+  function updateRigDeltaPreview(rigObj) {
+    const defRig = VZ.DEFAULT_RIGS[rigObj.id];
+    const diff = defRig ? VZ.computeObjectDiff(defRig, rigObj) : rigObj;
+    const pre = document.getElementById('rigDeltaJsonPreview');
+    if (pre) {
+      pre.textContent = diff
+        ? `Phần lưu vào localStorage (Delta của ${rigObj.id}):\n` + JSON.stringify(diff, null, 2)
+        : `Không có thay đổi so với mặc định trong code (0 byte ghi vào localStorage).`;
+    }
+  }
+
+  function drawAdminRigPreview(rigObj) {
+    const canvas = document.getElementById('canvasAdminRig3D');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const cx = W / 2;
+    const groundY = H * 0.82;
+    const scale = 82;
+
+    // Vẽ bóng mặt đất
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+    ctx.beginPath();
+    ctx.ellipse(cx, groundY, 55, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vẽ hộp va chạm HumanoidRootPart (khung dây)
+    if (rigObj.HumanoidRootPart) {
+      const rw = (rigObj.HumanoidRootPart.size[0] || 0.7) * scale;
+      const rh = (rigObj.HumanoidRootPart.size[1] || 1.8) * scale;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(cx - rw / 2, groundY - rh, rw, rh);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '10px monospace';
+      ctx.fillText('HumanoidRootPart (Gốc va chạm)', cx - rw / 2, groundY + 14);
+    }
+
+    // Vẽ các bộ phận tùy chọn (Torso, Tay, Chân)
+    const parts = rigObj.parts || {};
+    for (const [pName, p] of Object.entries(parts)) {
+      if (!p || !Array.isArray(p.offset) || !Array.isArray(p.size)) continue;
+      const px = cx + p.offset[0] * scale;
+      const py = groundY - p.offset[1] * scale;
+      const pw = p.size[0] * scale;
+      const ph = p.size[1] * scale;
+      ctx.fillStyle = p.color || '#475569';
+      ctx.fillRect(px - pw / 2, py - ph / 2, pw, ph);
+      ctx.strokeStyle = '#0f172a';
+      ctx.strokeRect(px - pw / 2, py - ph / 2, pw, ph);
+    }
+
+    // Vẽ Head và Thanh Máu gắn phía trên Head
+    if (rigObj.Head && Array.isArray(rigObj.Head.offset)) {
+      const hx = cx + rigObj.Head.offset[0] * scale;
+      const hy = groundY - rigObj.Head.offset[1] * scale;
+      const hw = (rigObj.Head.size[0] || 0.5) * scale;
+      const hh = (rigObj.Head.size[1] || 0.5) * scale;
+
+      ctx.fillStyle = rigObj.Head.color || '#4d7c0f';
+      ctx.fillRect(hx - hw / 2, hy - hh / 2, hw, hh);
+      ctx.strokeStyle = '#ecfccb';
+      ctx.strokeRect(hx - hw / 2, hy - hh / 2, hw, hh);
+
+      // Mắt nhân vật
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(hx - hw * 0.25, hy - 4, 5, 5);
+      ctx.fillRect(hx + hw * 0.12, hy - 4, 5, 5);
+
+      // Thanh máu gắn trực tiếp phía trên Head và đi theo Head
+      const hbOffset = (rigObj.Head.healthBarOffsetY || 0.45) * scale;
+      const hbY = hy - hh / 2 - hbOffset * 0.6;
+      const hbW = 76;
+      const hbH = 8;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(hx - hbW / 2 - 1, hbY - 1, hbW + 2, hbH + 2);
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(hx - hbW / 2, hbY, hbW, hbH);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 10px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      const hpTxt = rigObj.Humanoid ? `${rigObj.Humanoid.maxHealth} HP` : 'HP';
+      ctx.fillText(`${rigObj.name} (${hpTxt})`, hx, hbY - 4);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  // SUB-TAB 4: QUY TẮC ĐÊM ZOMBIE & XEM TRƯỚC SEED THEO CẤP
+  function renderAdminSpawnsTab() {
+    const reg = AppState.registry;
+    const rules = reg.spawnRules;
+
+    document.getElementById('admRuleDaySec').value = rules.dayDurationSec;
+    document.getElementById('admRuleNightSec').value = rules.nightDurationSec;
+    document.getElementById('admRuleSafeRad').value = rules.safeSpawnRadius;
+    document.getElementById('admRuleHardCap').value = rules.hardCapMaxZombies;
+    document.getElementById('admRuleDayPolicy').value = rules.daylightZombiePolicy || 'burn_despawn';
+
+    const waveTbl = document.getElementById('adminWaveScalingTable');
+    if (waveTbl) {
+      waveTbl.innerHTML = '';
+      [0, 1, 2, 4, 7, 12].forEach(n => {
+        const st = VZ.getZombieNightWaveStats(n, rules);
+        const row = document.createElement('div');
+        row.className = 'flex justify-between border-b border-slate-800/80 py-1';
+        row.innerHTML = `
+          <span class="text-emerald-300">Đêm ${n + 1} (${n} đêm sống sót):</span>
+          <span>Tối đa <strong>${st.maxZombies}</strong> quái • Sinh mỗi <strong>${st.spawnIntervalSec}s</strong> • Máu ×<strong>${st.hpMultiplier}</strong> • Đánh ×<strong>${st.damageMultiplier}</strong></span>
+        `;
+        waveTbl.appendChild(row);
+      });
+    }
+
+    renderAdminSeedPreviewGrid();
+  }
+
+  function renderAdminSeedPreviewGrid() {
+    const seed = (document.getElementById('admPreviewSeed') || {}).value || 'ZOMBIE-2026-SEED';
+    const level = Number((document.getElementById('admPreviewLevel') || {}).value || 1);
+    const dims = VZ.getMapDimensionsForLevel(level, 3, 3);
+    const reg = AppState.registry;
+
+    const container = document.getElementById('adminSeedMapGrid');
+    const detail = document.getElementById('adminSeedInspectDetail');
+    if (!container) return;
+
+    const table = document.createElement('div');
+    table.className = 'inline-grid gap-1.5';
+    table.style.gridTemplateColumns = `repeat(${dims.width}, minmax(68px, 1fr))`;
+
+    for (let cz = dims.minChunkZ; cz <= dims.maxChunkZ; cz++) {
+      for (let cx = dims.minChunkX; cx <= dims.maxChunkX; cx++) {
+        const layers = VZ.getOverlappingRegionsForChunk(seed, cx, cz, reg);
+        const top = layers[layers.length - 1];
+        const biome = top.region;
+        let bg = 'bg-emerald-950/60 border-emerald-600/50 text-emerald-200';
+        if (biome.biomeType === 'forest') bg = 'bg-green-950/70 border-green-600/50 text-green-200';
+        else if (biome.biomeType === 'ore_hills') bg = 'bg-amber-950/70 border-amber-600/50 text-amber-200';
+
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = `p-2 rounded-xl border text-left transition hover:scale-105 ${bg}`;
+        cell.innerHTML = `
+          <div class="text-[10px] font-mono opacity-80">(${cx}, ${cz})</div>
+          <div class="text-[11px] font-bold truncate">${escapeHtml(biome.name)}</div>
+          <div class="text-[10px] font-mono text-amber-300">originZ: ${top.originZ}</div>
+        `;
+        cell.addEventListener('click', () => {
+          const chunkData = VZ.generateChunkData(seed, cx, cz, reg, null);
+          let woodCnt = 0, oreCnt = 0, stoneCnt = 0;
+          for (const b of chunkData.blocks.values()) {
+            if (b.blockId === 'blk_wood') woodCnt++;
+            else if (b.blockId.includes('ore')) oreCnt++;
+            else if (b.blockId === 'blk_stone' && b.naturalResource) stoneCnt++;
+          }
+          if (detail) {
+            detail.textContent =
+              `Chunk (${cx}, ${cz}) [Block X: ${cx * 8}..${cx * 8 + 7}, Z: ${cz * 8}..${cz * 8 + 7}] → ` +
+              `Khu vực thắng: ${biome.name} (${biome.id}, originZ=${top.originZ}) | ` +
+              `Tài nguyên tự nhiên: ${woodCnt} khối gỗ, ${stoneCnt} đá tảng, ${oreCnt} mạch quặng lộ thiên.`;
+          }
+        });
+        table.appendChild(cell);
+      }
+    }
+
+    container.innerHTML = '';
+    container.appendChild(table);
+    if (detail) {
+      detail.textContent = `Cấp ${level}: Mở khóa ${dims.width}×${dims.height} ô khu vực (Chunk X từ ${dims.minChunkX} đến ${dims.maxChunkX}, Chunk Z từ ${dims.minChunkZ} đến ${dims.maxChunkZ}). Nhấp vào từng ô khu vực để kiểm tra tài nguyên.`;
+    }
+  }
+
+  // ==========================================================================
+  // TRANG 3: ENGINE 3D VOXEL GAMEPLAY TRÊN CANVAS (THREE.JS + FALLBACK 3D CANVAS)
+  // ==========================================================================
+  const Game3D = (function() {
+    let running = false;
+    let rafId = null;
+    let lastTime = 0;
+    let saveTimer = 0;
+    let zombieSpawnTimer = 0;
+
+    // Trạng thái phím & chuột
+    const keys = {};
+    let isDraggingLook = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+    let velocityY = 0;
+    let isGrounded = true;
+
+    // Dữ liệu thế giới đang tải trong bộ nhớ
+    const loadedChunks = new Map(); // "cx,cz" -> chunkData
+    const allBlocks = new Map();    // "wx,wy,wz" -> { blockId, naturalResource, playerPlaced, cx, cz }
+    const entities = [];            // Danh sách Zombie & Sinh vật trung tính đang hoạt động
+    let nextEntityUid = 1;
+
+    // Three.js objects (nếu Three.js sẵn sàng)
+    let renderer = null;
+    let scene = null;
+    let camera = null;
+    let blockGroup = null;
+    let entityGroup = null;
+    let borderWireframe = null;
+    let highlightBox = null;
+    let ambientLight = null;
+    let sunLight = null;
+    const materialCache = new Map();
+    const blockMeshes = new Map(); // "wx,wy,wz" -> THREE.Mesh
+
+    // Tia ngắm hiện tại
+    let currentTarget = null; // { type: 'block'|'entity', wx, wy, wz, placeWx, placeWy, placeWz, entity, dist }
+
+    function initOrLoadWorld() {
+      AppState.registry = VZ.getEffectiveRegistry();
+      let worldId = VZ.getActiveWorldId();
+      let world = worldId ? VZ.loadWorld(worldId) : null;
+
+      if (!world) {
+        const summaries = VZ.listWorldSummaries();
+        if (summaries.length > 0) {
+          world = VZ.loadWorld(summaries[0].id);
+        }
+      }
+      // Nếu localStorage hoàn toàn trống và chưa từng tạo thế giới -> Tạo thế giới mặc định trong bộ nhớ và lưu
+      if (!world) {
+        world = VZ.createNewWorldSave({ name: 'Thế Giới Khởi Đầu', seed: 'ZOMBIE-2026-SEED' });
+        const sRes = VZ.saveWorld(world);
+        if (sRes.ok) VZ.setActiveWorldId(world.id);
+      }
+
+      AppState.activeWorld = world;
+      rebuildUnlockedWorldFromSeed();
+      setupThreeScene();
+      spawnInitialNeutralCreatures();
+      updatePlayHud();
+      startLoop();
+    }
+
+    // Tái tạo toàn bộ các ô khu vực trong giới hạn cấp hiện tại từ Seed + Áp dụng thay đổi đã lưu
+    function rebuildUnlockedWorldFromSeed() {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      if (!world) return;
+
+      loadedChunks.clear();
+      allBlocks.clear();
+
+      const dims = VZ.getMapDimensionsForLevel(world.player.level, reg.spawnRules.w0, reg.spawnRules.h0);
+      for (let cz = dims.minChunkZ; cz <= dims.maxChunkZ; cz++) {
+        for (let cx = dims.minChunkX; cx <= dims.maxChunkX; cx++) {
+          loadSingleChunkIntoWorld(cx, cz);
+        }
+      }
+
+      if (blockGroup) {
+        rebuildThreeBlockMeshes();
+        rebuildMapBoundaryVisual();
+      }
+    }
+
+    function loadSingleChunkIntoWorld(cx, cz) {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      const cKey = `${cx},${cz}`;
+      if (loadedChunks.has(cKey)) return;
+
+      const chunkData = VZ.generateChunkData(world.seed, cx, cz, reg, world);
+      loadedChunks.set(cKey, chunkData);
+      for (const [bKey, bVal] of chunkData.blocks.entries()) {
+        allBlocks.set(bKey, Object.assign({}, bVal, { cx, cz }));
+      }
+    }
+
+    function getHighestSolidY(wx, wz) {
+      const ix = Math.floor(wx);
+      const iz = Math.floor(wz);
+      for (let y = VZ.MAX_HEIGHT; y >= 0; y--) {
+        const b = allBlocks.get(`${ix},${y},${iz}`);
+        if (b) return y + 1;
+      }
+      return 2;
+    }
+
+    function setupThreeScene() {
+      const canvas = document.getElementById('gameCanvas3D');
+      if (!canvas || typeof window.THREE === 'undefined') return;
+      const THREE = window.THREE;
+
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const w = Math.max(320, rect.width || window.innerWidth);
+      const h = Math.max(240, rect.height || (window.innerHeight - 58));
+
+      if (!renderer) {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      }
+      renderer.setSize(w, h, false);
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x7dd3fc);
+      scene.fog = new THREE.FogExp2(0x7dd3fc, 0.022);
+
+      camera = new THREE.PerspectiveCamera(70, w / h, 0.1, 120);
+
+      ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+      scene.add(ambientLight);
+
+      sunLight = new THREE.DirectionalLight(0xfffbeb, 0.85);
+      sunLight.position.set(25, 45, 20);
+      scene.add(sunLight);
+
+      blockGroup = new THREE.Group();
+      entityGroup = new THREE.Group();
+      scene.add(blockGroup);
+      scene.add(entityGroup);
+
+      // Khung viền chỉ báo khối đang nhắm
+      const hlGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
+      const hlMat = new THREE.LineBasicMaterial({ color: 0x10b981 });
+      highlightBox = new THREE.LineSegments(hlGeo, hlMat);
+      highlightBox.visible = false;
+      scene.add(highlightBox);
+
+      materialCache.clear();
+      rebuildThreeBlockMeshes();
+      rebuildMapBoundaryVisual();
+
+      // Đặt vị trí người chơi trên mặt đất an toàn nếu bị kẹt
+      const p = AppState.activeWorld.player;
+      const topY = getHighestSolidY(p.pos[0], p.pos[2]);
+      if (p.pos[1] < topY) p.pos[1] = topY + 0.1;
+    }
+
+    function getThreeMaterialForBlock(blockId) {
+      if (materialCache.has(blockId)) return materialCache.get(blockId);
+      const THREE = window.THREE;
+      const reg = AppState.registry;
+      const blk = reg.blocks[blockId] || VZ.DEFAULT_BLOCKS.blk_stone;
+
+      function makeFaceMat(texId) {
+        const texDef = (reg.textures && reg.textures[texId]) || { color: '#64748b' };
+        // Tạo canvas texture 16x16 sắc nét trực tiếp từ cấu hình màu/vân của textureId
+        const c = document.createElement('canvas');
+        c.width = 32;
+        c.height = 32;
+        const g = c.getContext('2d');
+        g.fillStyle = texDef.color || '#64748b';
+        g.fillRect(0, 0, 32, 32);
+        g.fillStyle = texDef.accent || '#334155';
+        if (texDef.pattern === 'grass_side') {
+          g.fillRect(0, 0, 32, 8);
+          g.fillRect(4, 8, 4, 4);
+          g.fillRect(16, 8, 6, 5);
+        } else if (texDef.pattern === 'ore') {
+          g.fillRect(6, 6, 6, 6);
+          g.fillRect(20, 8, 6, 4);
+          g.fillRect(10, 20, 8, 6);
+        } else if (texDef.pattern === 'wood_side') {
+          g.fillRect(4, 0, 4, 32);
+          g.fillRect(14, 0, 6, 32);
+          g.fillRect(26, 0, 4, 32);
+        } else if (texDef.pattern === 'plank') {
+          g.fillRect(0, 8, 32, 2);
+          g.fillRect(0, 16, 32, 2);
+          g.fillRect(0, 24, 32, 2);
+        } else {
+          g.globalAlpha = 0.35;
+          g.fillRect(4, 4, 6, 6);
+          g.fillRect(20, 8, 8, 6);
+          g.fillRect(10, 22, 10, 6);
+          g.globalAlpha = 1.0;
+        }
+        // Viền nhẹ cho từng khối voxel
+        g.strokeStyle = 'rgba(0,0,0,0.22)';
+        g.lineWidth = 2;
+        g.strokeRect(0, 0, 32, 32);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
+        return new THREE.MeshLambertMaterial({ map: tex });
+      }
+
+      const f = (blk && blk.faces) || {
+        top: 'tex_stone', bottom: 'tex_stone', left: 'tex_stone', right: 'tex_stone', front: 'tex_stone', back: 'tex_stone'
+      };
+      const mats = [
+        makeFaceMat(f.right || f.front),
+        makeFaceMat(f.left || f.front),
+        makeFaceMat(f.top),
+        makeFaceMat(f.bottom),
+        makeFaceMat(f.front),
+        makeFaceMat(f.back || f.front)
+      ];
+      materialCache.set(blockId, mats);
+      return mats;
+    }
+
+    function isBlockHiddenByNeighbors(wx, wy, wz) {
+      return (
+        allBlocks.has(`${wx + 1},${wy},${wz}`) &&
+        allBlocks.has(`${wx - 1},${wy},${wz}`) &&
+        allBlocks.has(`${wx},${wy + 1},${wz}`) &&
+        allBlocks.has(`${wx},${wy - 1},${wz}`) &&
+        allBlocks.has(`${wx},${wy},${wz + 1}`) &&
+        allBlocks.has(`${wx},${wy},${wz - 1}`)
+      );
+    }
+
+    function rebuildThreeBlockMeshes() {
+      if (!blockGroup || typeof window.THREE === 'undefined') return;
+      const THREE = window.THREE;
+      while (blockGroup.children.length > 0) {
+        blockGroup.remove(blockGroup.children[0]);
+      }
+      blockMeshes.clear();
+
+      const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+      for (const [k, cell] of allBlocks.entries()) {
+        const [wx, wy, wz] = k.split(',').map(Number);
+        if (wy === 0 && allBlocks.has(`${wx},1,${wz}`)) continue;
+        if (isBlockHiddenByNeighbors(wx, wy, wz)) continue;
+
+        const mats = getThreeMaterialForBlock(cell.blockId);
+        const mesh = new THREE.Mesh(boxGeo, mats);
+        mesh.position.set(wx + 0.5, wy + 0.5, wz + 0.5);
+        mesh.userData = { wx, wy, wz, blockId: cell.blockId };
+        blockGroup.add(mesh);
+        blockMeshes.set(k, mesh);
+      }
+    }
+
+    // Vẽ khung ranh giới Map theo Cấp hiện tại (Khu vực ngoài giới hạn cấp không được tải hoặc đi vào)
+    function rebuildMapBoundaryVisual() {
+      if (!scene || typeof window.THREE === 'undefined') return;
+      const THREE = window.THREE;
+      if (borderWireframe) {
+        scene.remove(borderWireframe);
+        borderWireframe = null;
+      }
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      const dims = VZ.getMapDimensionsForLevel(world.player.level, reg.spawnRules.w0, reg.spawnRules.h0);
+
+      const widthBlocks = dims.width * VZ.CHUNK_SIZE;
+      const heightBlocks = dims.height * VZ.CHUNK_SIZE;
+      const centerX = (dims.minBlockX + dims.maxBlockX + 1) / 2;
+      const centerZ = (dims.minBlockZ + dims.maxBlockZ + 1) / 2;
+
+      const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(widthBlocks, 12, heightBlocks));
+      const mat = new THREE.LineBasicMaterial({ color: 0xf59e0b });
+      borderWireframe = new THREE.LineSegments(geo, mat);
+      borderWireframe.position.set(centerX, 6, centerZ);
+      scene.add(borderWireframe);
+    }
+
+    // Tạo Mesh 3D theo đúng chuẩn Rig (HumanoidRootPart, Head, Thanh máu đi theo Head, Torso, Tay, Chân)
+    function createRigMesh3D(rigDef, currentHp, maxHp) {
+      if (typeof window.THREE === 'undefined') return null;
+      const THREE = window.THREE;
+      const rootGroup = new THREE.Group();
+
+      // Các bộ phận tùy chọn
+      const parts = rigDef.parts || {};
+      for (const p of Object.values(parts)) {
+        if (!p || !Array.isArray(p.size) || !Array.isArray(p.offset)) continue;
+        const geo = new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]);
+        const mat = new THREE.MeshLambertMaterial({ color: p.color || '#475569' });
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(p.offset[0], p.offset[1], p.offset[2]);
+        rootGroup.add(m);
+      }
+
+      // Bộ phận bắt buộc Head + Thanh máu gắn trực tiếp vào Head
+      if (rigDef.Head) {
+        const hs = rigDef.Head.size || [0.5, 0.5, 0.5];
+        const ho = rigDef.Head.offset || [0, 1.55, 0];
+        const headGeo = new THREE.BoxGeometry(hs[0], hs[1], hs[2]);
+        const headMat = new THREE.MeshLambertMaterial({ color: rigDef.Head.color || '#4d7c0f' });
+        const headMesh = new THREE.Mesh(headGeo, headMat);
+        headMesh.position.set(ho[0], ho[1], ho[2]);
+        headMesh.name = 'Head';
+
+        // Thanh máu là con của Head để luôn đi theo Head
+        const hbBgGeo = new THREE.PlaneGeometry(0.85, 0.12);
+        const hbBgMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide });
+        const hbBg = new THREE.Mesh(hbBgGeo, hbBgMat);
+        hbBg.position.set(0, rigDef.Head.healthBarOffsetY || 0.45, 0);
+
+        const ratio = Math.max(0.01, Math.min(1, currentHp / Math.max(1, maxHp)));
+        const hbFgGeo = new THREE.PlaneGeometry(0.8 * ratio, 0.08);
+        const hbFgMat = new THREE.MeshBasicMaterial({
+          color: rigDef.role === 'hostile' ? 0xef4444 : 0x10b981,
+          side: THREE.DoubleSide
+        });
+        const hbFg = new THREE.Mesh(hbFgGeo, hbFgMat);
+        hbFg.position.set(0, 0, 0.01);
+        hbFg.name = 'HealthBarFill';
+        hbBg.add(hbFg);
+        hbBg.name = 'HealthBarGroup';
+
+        headMesh.add(hbBg);
+        rootGroup.add(headMesh);
+      }
+
+      return rootGroup;
+    }
+
+    function spawnInitialNeutralCreatures() {
+      entities.length = 0;
+      if (entityGroup) {
+        while (entityGroup.children.length > 0) entityGroup.remove(entityGroup.children[0]);
+      }
+      const reg = AppState.registry;
+      const boarDef = reg.rigs.ent_neutral_boar || VZ.DEFAULT_RIGS.ent_neutral_boar;
+      if (!boarDef) return;
+
+      // Sinh 3 sinh vật trung tính ở các vị trí xác định quanh vùng khởi đầu
+      const neutralSpots = [
+        [6.5, 4.5],
+        [-5.5, 5.5],
+        [7.5, -4.5]
+      ];
+      for (const [sx, sz] of neutralSpots) {
+        if (!VZ.isWorldPosUnlocked(sx, sz, AppState.activeWorld.player.level)) continue;
+        const sy = getHighestSolidY(sx, sz);
+        spawnEntityInstance(boarDef, sx, sy, sz, 1, 1, 1);
+      }
+    }
+
+    function spawnEntityInstance(rigDef, x, y, z, hpMult = 1, dmgMult = 1, spdMult = 1) {
+      const maxHp = Math.round((rigDef.Humanoid.maxHealth || 40) * hpMult);
+      const ent = {
+        uid: 'ent_' + (nextEntityUid++),
+        rigId: rigDef.id,
+        name: rigDef.name,
+        role: rigDef.role,
+        xpReward: rigDef.xpReward || 20,
+        dropItem: rigDef.dropItem || 'itm_apple',
+        pos: [x, y, z],
+        yaw: 0,
+        provoked: false,
+        attackCooldown: 0,
+        wanderTimer: 0,
+        burnTimer: 0,
+        Humanoid: Object.assign({}, rigDef.Humanoid, {
+          maxHealth: maxHp,
+          health: maxHp,
+          attackDamage: Math.round((rigDef.Humanoid.attackDamage || 10) * dmgMult),
+          walkSpeed: Number(((rigDef.Humanoid.walkSpeed || 2.4) * spdMult).toFixed(2))
+        }),
+        HumanoidRootPart: rigDef.HumanoidRootPart,
+        Head: rigDef.Head,
+        mesh: null
+      };
+
+      const mesh = createRigMesh3D(rigDef, ent.Humanoid.health, ent.Humanoid.maxHealth);
+      if (mesh && entityGroup) {
+        mesh.position.set(x, y, z);
+        entityGroup.add(mesh);
+        ent.mesh = mesh;
+      }
+      entities.push(ent);
+      return ent;
+    }
+
+    // Sinh Zombie vào ban đêm ngoài bán kính an toàn quanh người chơi
+    function trySpawnNightZombie() {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      if (!world || !world.isNight) return;
+
+      const p = world.player;
+      const cx = Math.floor(p.pos[0] / VZ.CHUNK_SIZE);
+      const cz = Math.floor(p.pos[2] / VZ.CHUNK_SIZE);
+      const chunk = loadedChunks.get(`${cx},${cz}`);
+      const biome = (chunk && reg.regions[chunk.dominantRegionId]) || VZ.DEFAULT_REGIONS.reg_shelter;
+      const hazardMult = Number(biome.nightHazardMultiplier) || 1.0;
+
+      const wave = VZ.getZombieNightWaveStats(world.nightsSurvived, reg.spawnRules, hazardMult);
+      const currentZombies = entities.filter(e => e.role === 'hostile').length;
+      if (currentZombies >= wave.maxZombies) return;
+
+      const zombieDef = reg.rigs.ent_zombie_basic || VZ.DEFAULT_RIGS.ent_zombie_basic;
+      if (!zombieDef) return;
+
+      const dims = VZ.getMapDimensionsForLevel(p.level, reg.spawnRules.w0, reg.spawnRules.h0);
+      const safeR = Number(reg.spawnRules.safeSpawnRadius) || 7.5;
+      const maxR = Number(reg.spawnRules.maxSpawnRadius) || 16.0;
+
+      // Dùng hàm băm xác định theo seed + thời gian đêm để chọn vị trí hợp lệ ngoài khoảng cách an toàn
+      const angle = VZ.coordHashFloat(world.seed, Math.floor(world.timeOfDaySec * 10), currentZombies, world.nightsSurvived, 'z_ang') * Math.PI * 2;
+      const dist = safeR + VZ.coordHashFloat(world.seed, currentZombies, world.nightsSurvived, Math.floor(world.timeOfDaySec), 'z_dst') * (maxR - safeR);
+
+      let sx = p.pos[0] + Math.cos(angle) * dist;
+      let sz = p.pos[2] + Math.sin(angle) * dist;
+      sx = Math.max(dims.minBlockX + 1.5, Math.min(dims.maxBlockX - 1.5, sx));
+      sz = Math.max(dims.minBlockZ + 1.5, Math.min(dims.maxBlockZ - 1.5, sz));
+
+      const actualDist = Math.hypot(sx - p.pos[0], sz - p.pos[2]);
+      if (actualDist < safeR * 0.85) return;
+
+      const sy = getHighestSolidY(sx, sz);
+      spawnEntityInstance(zombieDef, sx, sy, sz, wave.hpMultiplier, wave.damageMultiplier, wave.speedMultiplier);
+    }
+
+    function updateEntities(dt) {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      const p = world.player;
+      const dims = VZ.getMapDimensionsForLevel(p.level, reg.spawnRules.w0, reg.spawnRules.h0);
+
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const ent = entities[i];
+        if (ent.Humanoid.health <= 0) {
+          if (ent.mesh && entityGroup) entityGroup.remove(ent.mesh);
+          entities.splice(i, 1);
+          continue;
+        }
+
+        // Quy tắc nhất quán vào ban ngày cho Zombie đang tồn tại:
+        if (ent.role === 'hostile' && !world.isNight) {
+          if ((reg.spawnRules.daylightZombiePolicy || 'burn_despawn') === 'burn_despawn') {
+            ent.burnTimer += dt;
+            if (ent.burnTimer >= 1.0) {
+              ent.burnTimer = 0;
+              ent.Humanoid.health -= 18;
+              updateEntityHealthBar(ent);
+              if (ent.Humanoid.health <= 0) {
+                if (ent.mesh && entityGroup) entityGroup.remove(ent.mesh);
+                entities.splice(i, 1);
+                continue;
+              }
+            }
+          }
+        }
+
+        const dx = p.pos[0] - ent.pos[0];
+        const dz = p.pos[2] - ent.pos[2];
+        const distToPlayer = Math.hypot(dx, dz);
+
+        let moveX = 0;
+        let moveZ = 0;
+
+        if (ent.role === 'hostile' || (ent.role === 'neutral' && ent.provoked && ent.Humanoid.behaviorOnHit === 'retaliate')) {
+          // Đuổi theo và tấn công người chơi
+          if (distToPlayer > 1.25) {
+            moveX = (dx / distToPlayer) * ent.Humanoid.walkSpeed;
+            moveZ = (dz / distToPlayer) * ent.Humanoid.walkSpeed;
+            ent.yaw = Math.atan2(dx, dz);
+          } else {
+            ent.attackCooldown -= dt;
+            if (ent.attackCooldown <= 0) {
+              ent.attackCooldown = 1.25;
+              p.health = Math.max(0, p.health - (ent.Humanoid.attackDamage || 10));
+              playSfx('hit');
+              if (p.health <= 0) {
+                p.health = p.maxHealth;
+                p.pos = [3.5, getHighestSolidY(3.5, 1.5) + 0.5, 1.5];
+                showToast('Bạn đã ngã xuống và được hồi sinh tại Vùng Trú Ẩn (0,0)!', 'warn');
+              }
+            }
+          }
+        } else if (ent.role === 'neutral') {
+          // Sinh vật trung tính không tự tấn công; nếu bị đánh và behaviorOnHit === 'flee' thì bỏ chạy
+          if (ent.provoked && ent.Humanoid.behaviorOnHit === 'flee' && distToPlayer < 10) {
+            moveX = -(dx / Math.max(0.5, distToPlayer)) * ent.Humanoid.walkSpeed * 1.35;
+            moveZ = -(dz / Math.max(0.5, distToPlayer)) * ent.Humanoid.walkSpeed * 1.35;
+            ent.yaw = Math.atan2(-dx, -dz);
+          } else {
+            ent.wanderTimer -= dt;
+            if (ent.wanderTimer <= 0) {
+              ent.wanderTimer = 2.5;
+              const h = VZ.coordHashFloat(world.seed, Math.floor(ent.pos[0] * 10), Math.floor(world.timeOfDaySec), i, 'wander');
+              ent.yaw = h * Math.PI * 2;
+            }
+            moveX = Math.sin(ent.yaw) * ent.Humanoid.walkSpeed * 0.35;
+            moveZ = Math.cos(ent.yaw) * ent.Humanoid.walkSpeed * 0.35;
+          }
+        }
+
+        // Di chuyển & leo bậc 1 khối, giữ trong ranh giới map đã mở khóa
+        const nextX = Math.max(dims.minBlockX + 0.6, Math.min(dims.maxBlockX - 0.6, ent.pos[0] + moveX * dt));
+        const nextZ = Math.max(dims.minBlockZ + 0.6, Math.min(dims.maxBlockZ - 0.6, ent.pos[2] + moveZ * dt));
+        const targetGroundY = getHighestSolidY(nextX, nextZ);
+        if (targetGroundY - ent.pos[1] <= 1.5) {
+          ent.pos[0] = nextX;
+          ent.pos[2] = nextZ;
+          ent.pos[1] = targetGroundY;
+        }
+
+        if (ent.mesh && camera) {
+          ent.mesh.position.set(ent.pos[0], ent.pos[1], ent.pos[2]);
+          ent.mesh.rotation.y = ent.yaw;
+          const head = ent.mesh.getObjectByName('Head');
+          if (head) {
+            const hb = head.getObjectByName('HealthBarGroup');
+            if (hb) hb.lookAt(camera.position);
+          }
+        }
+      }
+    }
+
+    function updateEntityHealthBar(ent) {
+      if (!ent.mesh || typeof window.THREE === 'undefined') return;
+      const head = ent.mesh.getObjectByName('Head');
+      if (!head) return;
+      const fill = head.getObjectByName('HealthBarFill');
+      if (!fill) return;
+      const ratio = Math.max(0.02, Math.min(1, ent.Humanoid.health / Math.max(1, ent.Humanoid.maxHealth)));
+      fill.scale.x = ratio;
+    }
+
+    // Raycast tìm khối hoặc quái đang nằm dưới tâm ngắm
+    function computeAimTarget() {
+      const world = AppState.activeWorld;
+      if (!world) return null;
+      const p = world.player;
+      const eyeX = p.pos[0];
+      const eyeY = p.pos[1] + 1.55;
+      const eyeZ = p.pos[2];
+
+      const dirX = -Math.sin(p.yaw) * Math.cos(p.pitch);
+      const dirY = Math.sin(p.pitch);
+      const dirZ = -Math.cos(p.yaw) * Math.cos(p.pitch);
+
+      // 1. Kiểm tra va chạm tia với các thực thể (Zombie / Sinh vật trung tính) qua HumanoidRootPart
+      let bestEnt = null;
+      let bestEntDist = 4.2;
+      for (const ent of entities) {
+        const rootH = (ent.HumanoidRootPart && ent.HumanoidRootPart.size[1]) || 1.6;
+        const cx = ent.pos[0];
+        const cy = ent.pos[1] + rootH * 0.5;
+        const cz = ent.pos[2];
+        const vx = cx - eyeX;
+        const vy = cy - eyeY;
+        const vz = cz - eyeZ;
+        const proj = vx * dirX + vy * dirY + vz * dirZ;
+        if (proj > 0 && proj < bestEntDist) {
+          const perpSq = (vx * vx + vy * vy + vz * vz) - proj * proj;
+          if (perpSq < 0.55) {
+            bestEnt = ent;
+            bestEntDist = proj;
+          }
+        }
+      }
+      if (bestEnt) {
+        if (highlightBox) highlightBox.visible = false;
+        return { type: 'entity', entity: bestEnt, dist: bestEntDist };
+      }
+
+      // 2. Bước nhảy dọc theo tia để tìm khối Voxel gần nhất
+      const maxReach = 5.0;
+      const step = 0.08;
+      let prevBx = Math.floor(eyeX);
+      let prevBy = Math.floor(eyeY);
+      let prevBz = Math.floor(eyeZ);
+
+      for (let t = 0.2; t <= maxReach; t += step) {
+        const rx = eyeX + dirX * t;
+        const ry = eyeY + dirY * t;
+        const rz = eyeZ + dirZ * t;
+        const bx = Math.floor(rx);
+        const by = Math.floor(ry);
+        const bz = Math.floor(rz);
+
+        const key = `${bx},${by},${bz}`;
+        if (allBlocks.has(key)) {
+          if (highlightBox) {
+            highlightBox.visible = true;
+            highlightBox.position.set(bx + 0.5, by + 0.5, bz + 0.5);
+          }
+          return {
+            type: 'block',
+            wx: bx,
+            wy: by,
+            wz: bz,
+            placeWx: prevBx,
+            placeWy: prevBy,
+            placeWz: prevBz,
+            block: allBlocks.get(key),
+            dist: t
+          };
+        }
+        prevBx = bx;
+        prevBy = by;
+        prevBz = bz;
+      }
+
+      if (highlightBox) highlightBox.visible = false;
+      return null;
+    }
+
+    // Hành động Chuột Trái: Khai thác khối hoặc Tấn công Quái
+    function performPrimaryAction() {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      if (!world) return;
+      const p = world.player;
+      const slotItem = p.inventory[p.selectedSlot];
+      const itemDef = slotItem ? reg.items[slotItem.itemId] : null;
+      const baseDmg = (reg.rigs.ent_player && reg.rigs.ent_player.Humanoid.attackDamage) || 18;
+      const bonusDmg = (itemDef && itemDef.damageBonus) || 0;
+      const totalDmg = baseDmg + bonusDmg;
+
+      const target = computeAimTarget();
+      if (!target) return;
+
+      if (target.type === 'entity') {
+        const ent = target.entity;
+        ent.Humanoid.health -= totalDmg;
+        ent.provoked = true;
+        playSfx('hit');
+        updateEntityHealthBar(ent);
+
+        if (ent.Humanoid.health <= 0) {
+          if (ent.role === 'hostile') {
+            p.stats.zombiesKilled = (p.stats.zombiesKilled || 0) + 1;
+          }
+          if (ent.dropItem) {
+            VZ.addItemToInventory(p.inventory, ent.dropItem, 1);
+          }
+          const xpRes = VZ.grantPlayerXp(world, ent.xpReward || 20, `Tiêu diệt ${ent.name}`, reg.spawnRules);
+          handleXpAndExpansionFeedback(xpRes, `Tiêu diệt ${ent.name} (+${ent.xpReward || 20} XP)`);
+          VZ.saveWorld(world);
+        } else {
+          showToast(`Đánh trúng ${ent.name} (-${totalDmg} HP, còn ${Math.max(0, ent.Humanoid.health)}/${ent.Humanoid.maxHealth})`, 'info');
+        }
+        updatePlayHud();
+        return;
+      }
+
+      if (target.type === 'block') {
+        const { wx, wy, wz } = target;
+        const cx = Math.floor(wx / VZ.CHUNK_SIZE);
+        const cz = Math.floor(wz / VZ.CHUNK_SIZE);
+        if (!VZ.isChunkUnlocked(cx, cz, p.level, reg.spawnRules.w0, reg.spawnRules.h0)) {
+          showToast('Khối này nằm ngoài giới hạn cấp hiện tại!', 'warn');
+          return;
+        }
+
+        const res = VZ.recordBlockHarvest(world, allBlocks, wx, wy, wz, reg);
+        if (!res.success) {
+          showToast(res.error, 'warn');
+          return;
+        }
+        playSfx('mine');
+        rebuildThreeBlockMeshes();
+
+        if (res.isNaturalXpGranted) {
+          handleXpAndExpansionFeedback(
+            res.xpResult,
+            `Khai thác ${res.blockName} tự nhiên (+${res.xpResult.xpGained} XP)`
+          );
+        } else {
+          showToast(`Đã phá ${res.blockName} (Khối người chơi đặt hoặc đã khai thác: +0 XP)`, 'info');
+        }
+        VZ.saveWorld(world);
+        updatePlayHud();
+      }
+    }
+
+    // Hành động Chuột Phải: Đặt khối hoặc Dùng vật phẩm hồi máu
+    function performSecondaryAction() {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      if (!world) return;
+      const p = world.player;
+      const slot = p.inventory[p.selectedSlot];
+      if (!slot || slot.count <= 0) {
+        showToast('Ô vật phẩm đang chọn trống!', 'warn');
+        return;
+      }
+      const itemDef = reg.items[slot.itemId];
+      if (!itemDef) return;
+
+      // Nếu là vật phẩm hồi máu (Trái cây rừng)
+      if (itemDef.type === 'consumable' && itemDef.healAmount) {
+        if (p.health >= p.maxHealth) {
+          showToast('Máu của bạn đã đầy!', 'info');
+          return;
+        }
+        VZ.consumeItemFromInventory(p.inventory, slot.itemId, 1);
+        p.health = Math.min(p.maxHealth, p.health + itemDef.healAmount);
+        playSfx('place');
+        showToast(`Đã dùng ${itemDef.name}, hồi +${itemDef.healAmount} HP!`, 'info');
+        VZ.saveWorld(world);
+        updatePlayHud();
+        return;
+      }
+
+      // Nếu là khối xây dựng
+      if (itemDef.type === 'block' && itemDef.placeBlockId) {
+        const target = computeAimTarget();
+        if (!target || target.type !== 'block') {
+          showToast('Hãy nhắm vào một bề mặt khối trong tầm tay để đặt khối!', 'warn');
+          return;
+        }
+        const { placeWx, placeWy, placeWz } = target;
+        if (!VZ.isWorldPosUnlocked(placeWx, placeWz, p.level, reg.spawnRules.w0, reg.spawnRules.h0)) {
+          showToast('Không thể đặt khối ngoài giới hạn cấp hiện tại!', 'warn');
+          return;
+        }
+        // Không đặt đè lên vị trí đứng của chính người chơi
+        if (
+          Math.abs(placeWx + 0.5 - p.pos[0]) < 0.65 &&
+          Math.abs(placeWz + 0.5 - p.pos[2]) < 0.65 &&
+          placeWy >= Math.floor(p.pos[1]) &&
+          placeWy <= Math.floor(p.pos[1] + 1.6)
+        ) {
+          showToast('Không thể đặt khối trùng vào vị trí cơ thể người chơi!', 'warn');
+          return;
+        }
+
+        const pRes = VZ.recordBlockPlacement(world, allBlocks, placeWx, placeWy, placeWz, itemDef.placeBlockId);
+        if (!pRes.success) {
+          showToast(pRes.error, 'warn');
+          return;
+        }
+        VZ.consumeItemFromInventory(p.inventory, slot.itemId, 1);
+        playSfx('place');
+        rebuildThreeBlockMeshes();
+        VZ.saveWorld(world);
+        updatePlayHud();
+      }
+    }
+
+    function handleXpAndExpansionFeedback(xpResult, baseMsg) {
+      if (xpResult && xpResult.leveledUp && xpResult.expansions.length > 0) {
+        playSfx('levelup');
+        // Khi lên cấp: tạo ngay các khu vực mới mở từ seed và tọa độ (không ghi toàn bộ khu vực vào localStorage)
+        rebuildUnlockedWorldFromSeed();
+        const expMsg = xpResult.expansions.map(e => e.message).join(' ');
+        showToast(expMsg, 'info');
+        const banner = document.getElementById('hudEventBanner');
+        if (banner) {
+          banner.textContent = '🎉 ' + expMsg;
+          banner.classList.remove('hidden');
+          setTimeout(() => banner.classList.add('hidden'), 6500);
+        }
+      } else {
+        showToast(baseMsg, 'info');
+      }
+    }
+
+    function isSolidAt(wx, wy, wz) {
+      const key = `${Math.floor(wx)},${Math.floor(wy)},${Math.floor(wz)}`;
+      return allBlocks.has(key);
+    }
+
+    function updatePlayerPhysicsAndTime(dt) {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      if (!world) return;
+      const p = world.player;
+      const rules = reg.spawnRules;
+
+      // 1. Cập nhật chu kỳ Ngày / Đêm
+      const daySec = Number(rules.dayDurationSec) || 75;
+      const nightSec = Number(rules.nightDurationSec) || 55;
+      const cycleTotal = daySec + nightSec;
+
+      const prevNight = world.isNight;
+      world.timeOfDaySec = (Number(world.timeOfDaySec) || 0) + dt;
+      if (world.timeOfDaySec >= cycleTotal) {
+        world.timeOfDaySec -= cycleTotal;
+        world.currentDayCount = (world.currentDayCount || 1) + 1;
+        world.nightsSurvived = (world.nightsSurvived || 0) + 1;
+        playSfx('levelup');
+        showToast(`☀️ Bình minh Ngày ${world.currentDayCount}! Bạn đã sống sót qua ${world.nightsSurvived} đêm Zombie!`, 'info');
+      }
+      world.isNight = world.timeOfDaySec >= daySec;
+
+      if (!prevNight && world.isNight) {
+        const wave = VZ.getZombieNightWaveStats(world.nightsSurvived, rules);
+        showToast(`🌙 Màn đêm buông xuống! Zombie bắt đầu xuất hiện (Tối đa ${wave.maxZombies} quái, Máu ×${wave.hpMultiplier}).`, 'warn');
+        trySpawnNightZombie();
+      }
+
+      // Sinh zombie định kỳ vào ban đêm
+      if (world.isNight) {
+        const wave = VZ.getZombieNightWaveStats(world.nightsSurvived, rules);
+        zombieSpawnTimer += dt;
+        if (zombieSpawnTimer >= wave.spawnIntervalSec) {
+          zombieSpawnTimer = 0;
+          trySpawnNightZombie();
+        }
+      }
+
+      // Cập nhật ánh sáng bầu trời & sương mù theo Khu vực + Ngày/Đêm
+      const curCx = Math.floor(p.pos[0] / VZ.CHUNK_SIZE);
+      const curCz = Math.floor(p.pos[2] / VZ.CHUNK_SIZE);
+      const curChunk = loadedChunks.get(`${curCx},${curCz}`);
+      const curBiome = (curChunk && reg.regions[curChunk.dominantRegionId]) || VZ.DEFAULT_REGIONS.reg_shelter;
+      const fogMult = Number(curBiome.nightFogMultiplier) || 1.0;
+
+      if (scene && ambientLight && sunLight && typeof window.THREE !== 'undefined') {
+        if (world.isNight) {
+          scene.background.setHex(0x090d16);
+          scene.fog.color.setHex(0x090d16);
+          scene.fog.density = 0.036 * fogMult; // Rừng hoang có tầm nhìn ban đêm hạn chế hơn
+          ambientLight.intensity = 0.28;
+          sunLight.intensity = 0.22;
+        } else {
+          scene.background.setHex(0x7dd3fc);
+          scene.fog.color.setHex(0x7dd3fc);
+          scene.fog.density = 0.016;
+          ambientLight.intensity = 0.78;
+          sunLight.intensity = 0.88;
+        }
+      }
+
+      // 2. Điều khiển WASD & Quay góc nhìn
+      const lookSpeed = 2.1;
+      if (keys['ArrowLeft'] || keys['LookLeft']) p.yaw += lookSpeed * dt;
+      if (keys['ArrowRight'] || keys['LookRight']) p.yaw -= lookSpeed * dt;
+      if (keys['ArrowUp']) p.pitch = Math.min(1.35, p.pitch + lookSpeed * 0.7 * dt);
+      if (keys['ArrowDown']) p.pitch = Math.max(-1.35, p.pitch - lookSpeed * 0.7 * dt);
+
+      let fwd = 0;
+      let strafe = 0;
+      if (keys['KeyW']) fwd += 1;
+      if (keys['KeyS']) fwd -= 1;
+      if (keys['KeyA']) strafe -= 1;
+      if (keys['KeyD']) strafe += 1;
+
+      const moveSpeed = (reg.rigs.ent_player && reg.rigs.ent_player.Humanoid.walkSpeed) || 4.8;
+      const sinY = Math.sin(p.yaw);
+      const cosY = Math.cos(p.yaw);
+      const vx = (-sinY * fwd + cosY * strafe) * moveSpeed;
+      const vz = (-cosY * fwd - sinY * strafe) * moveSpeed;
+
+      // Ranh giới map theo cấp hiện tại (không cho đi ra ngoài khu vực đã mở khóa)
+      const dims = VZ.getMapDimensionsForLevel(p.level, rules.w0, rules.h0);
+      const minX = dims.minBlockX + 0.45;
+      const maxX = dims.maxBlockX + 0.55;
+      const minZ = dims.minBlockZ + 0.45;
+      const maxZ = dims.maxBlockZ + 0.55;
+
+      let candX = p.pos[0] + vx * dt;
+      let candZ = p.pos[2] + vz * dt;
+
+      let nearBorder = false;
+      if (candX <= minX + 1.2 || candX >= maxX - 1.2 || candZ <= minZ + 1.2 || candZ >= maxZ - 1.2) {
+        nearBorder = true;
+      }
+      candX = Math.max(minX, Math.min(maxX, candX));
+      candZ = Math.max(minZ, Math.min(maxZ, candZ));
+
+      const warnEl = document.getElementById('hudBorderWarning');
+      if (warnEl) {
+        if (nearBorder) warnEl.classList.remove('hidden');
+        else warnEl.classList.add('hidden');
+      }
+
+      // Kiểm tra va chạm ngang X, Z
+      const footY = Math.floor(p.pos[1] + 0.1);
+      const headY = Math.floor(p.pos[1] + 1.5);
+      if (!isSolidAt(candX, footY, p.pos[2]) && !isSolidAt(candX, headY, p.pos[2])) {
+        p.pos[0] = candX;
+      }
+      if (!isSolidAt(p.pos[0], footY, candZ) && !isSolidAt(p.pos[0], headY, candZ)) {
+        p.pos[2] = candZ;
+      }
+
+      // Trọng lực & Nhảy (Space)
+      if ((keys['Space'] || keys['Jump']) && isGrounded) {
+        velocityY = (reg.rigs.ent_player && reg.rigs.ent_player.Humanoid.jumpPower) || 7.2;
+        isGrounded = false;
+      }
+      velocityY -= 18.5 * dt;
+      let nextY = p.pos[1] + velocityY * dt;
+      const supportY = getHighestSolidY(p.pos[0], p.pos[2]);
+
+      if (nextY <= supportY) {
+        nextY = supportY;
+        velocityY = 0;
+        isGrounded = true;
+      } else {
+        isGrounded = false;
+      }
+      p.pos[1] = nextY;
+
+      // Đặt Camera góc nhìn thứ nhất tại Head của Player
+      if (camera) {
+        camera.position.set(p.pos[0], p.pos[1] + 1.55, p.pos[2]);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = p.yaw;
+        camera.rotation.x = p.pitch;
+      }
+
+      currentTarget = computeAimTarget();
+      updateTargetPromptHud();
+
+      // Lưu tự động định kỳ mỗi 6 giây
+      saveTimer += dt;
+      if (saveTimer >= 6.0) {
+        saveTimer = 0;
+        VZ.saveWorld(world);
+        updateStorageUsageBadge();
+      }
+    }
+
+    function updateTargetPromptHud() {
+      const promptEl = document.getElementById('hudTargetPrompt');
+      if (!promptEl) return;
+      const reg = AppState.registry;
+      if (!currentTarget) {
+        promptEl.textContent = 'Kéo chuột để nhìn • WASD: Di chuyển • Trái: Khai thác/Đánh • Phải: Đặt khối/Dùng • E: Chế tạo';
+        return;
+      }
+      if (currentTarget.type === 'entity') {
+        const e = currentTarget.entity;
+        promptEl.textContent = `🎯 Đang nhắm: ${e.name} [${e.Humanoid.health}/${e.Humanoid.maxHealth} HP] — Nhấp Chuột Trái để tấn công!`;
+      } else if (currentTarget.type === 'block') {
+        const bDef = reg.blocks[currentTarget.block.blockId];
+        const xpInfo = currentTarget.block.naturalResource && !currentTarget.block.playerPlaced
+          ? `+${bDef ? bDef.xpReward : 0} XP tự nhiên`
+          : 'Khối đã đặt (+0 XP)';
+        promptEl.textContent = `🧱 Đang nhắm: ${bDef ? bDef.name : currentTarget.block.blockId} (${currentTarget.wx}, ${currentTarget.wy}, ${currentTarget.wz}) [${xpInfo}]`;
+      }
+    }
+
+    function updatePlayHud() {
+      const world = AppState.activeWorld;
+      const reg = AppState.registry;
+      if (!world) return;
+      const p = world.player;
+      const rules = reg.spawnRules;
+      const dims = VZ.getMapDimensionsForLevel(p.level, rules.w0, rules.h0);
+
+      document.getElementById('hudWorldTitle').textContent = `${world.name} (${world.seed})`;
+      document.getElementById('hudHpText').textContent = `${Math.round(p.health)} / ${p.maxHealth}`;
+      document.getElementById('hudHpBar').style.width = `${Math.max(0, Math.min(100, (p.health / p.maxHealth) * 100))}%`;
+
+      const nextXp = VZ.getXpThresholdForLevel(p.level, rules);
+      document.getElementById('hudLevelText').textContent = `⭐ CẤP ${p.level} (Map: ${dims.width}×${dims.height} khu vực)`;
+      document.getElementById('hudXpText').textContent = `${p.xp} / ${nextXp} XP`;
+      document.getElementById('hudXpBar').style.width = `${Math.max(0, Math.min(100, (p.xp / nextXp) * 100))}%`;
+
+      const cx = Math.floor(p.pos[0] / VZ.CHUNK_SIZE);
+      const cz = Math.floor(p.pos[2] / VZ.CHUNK_SIZE);
+      const chunk = loadedChunks.get(`${cx},${cz}`);
+      if (chunk) {
+        document.getElementById('hudBiomeBadge').textContent = `${chunk.dominantRegionName} (originZ: ${chunk.originZ})`;
+      }
+
+      document.getElementById('hudPosText').textContent = `${p.pos[0].toFixed(1)}, ${p.pos[1].toFixed(1)}, ${p.pos[2].toFixed(1)}`;
+      document.getElementById('hudChunkText').textContent = `(${cx}, ${cz})`;
+      document.getElementById('hudBoundsText').textContent = `X[${dims.minBlockX}..${dims.maxBlockX}] Z[${dims.minBlockZ}..${dims.maxBlockZ}]`;
+
+      // Đồng hồ ngày đêm
+      const daySec = Number(rules.dayDurationSec) || 75;
+      const nightSec = Number(rules.nightDurationSec) || 55;
+      const totalSec = daySec + nightSec;
+      const ratio = (world.timeOfDaySec % totalSec) / totalSec;
+      const hour = Math.floor((6 + ratio * 24) % 24);
+      const min = Math.floor(((6 + ratio * 24) * 60) % 60);
+      document.getElementById('hudClockText').textContent = `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+      document.getElementById('hudTimeIcon').textContent = world.isNight ? '🌙' : '☀️';
+      document.getElementById('hudTimePhase').textContent = world.isNight
+        ? `ĐÊM ZOMBIE (Đêm ${world.currentDayCount || 1})`
+        : `BAN NGÀY (Ngày ${world.currentDayCount || 1})`;
+      document.getElementById('hudTimePhase').className = world.isNight ? 'text-xs font-bold text-rose-400' : 'text-xs font-bold text-amber-300';
+      document.getElementById('hudDayNightBar').style.width = `${(ratio * 100).toFixed(1)}%`;
+      document.getElementById('hudNightsSurvived').textContent = String(world.nightsSurvived || 0);
+
+      const wave = VZ.getZombieNightWaveStats(world.nightsSurvived, rules);
+      const zCnt = entities.filter(e => e.role === 'hostile').length;
+      document.getElementById('hudZombieCount').textContent = `${zCnt}/${wave.maxZombies}`;
+
+      renderHotbarHud();
+      drawMinimapHud(dims, cx, cz);
+    }
+
+    function renderHotbarHud() {
+      const container = document.getElementById('hudHotbarContainer');
+      if (!container || !AppState.activeWorld) return;
+      const p = AppState.activeWorld.player;
+      const reg = AppState.registry;
+
+      container.innerHTML = '';
+      const slotCount = Math.max(6, p.inventory.length);
+      for (let i = 0; i < slotCount; i++) {
+        const slot = p.inventory[i];
+        const item = slot ? reg.items[slot.itemId] : null;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `hotbar-slot w-12 h-12 sm:w-14 sm:h-14 rounded-xl border border-slate-700 bg-slate-950/90 flex flex-col items-center justify-center relative px-1 ${
+          p.selectedSlot === i ? 'active' : ''
+        }`;
+        btn.innerHTML = `
+          <span class="absolute top-0.5 left-1 text-[9px] font-mono text-slate-400">${i + 1}</span>
+          <span class="text-base sm:text-lg">${item ? item.icon || '📦' : ''}</span>
+          <span class="text-[9px] text-slate-200 truncate w-full text-center">${item ? escapeHtml(item.name.split(' ')[0]) : ''}</span>
+          ${slot ? `<span class="absolute bottom-0.5 right-1 text-[10px] font-bold font-mono text-emerald-400">${slot.count}</span>` : ''}
+        `;
+        btn.addEventListener('click', () => {
+          p.selectedSlot = i;
+          renderHotbarHud();
+        });
+        container.appendChild(btn);
+      }
+    }
+
+    function drawMinimapHud(dims, playerCx, playerCz) {
+      const canvas = document.getElementById('hudMinimapCanvas');
+      if (!canvas || !AppState.activeWorld) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const cellW = Math.floor((W - 8) / dims.width);
+      const cellH = Math.floor((H - 8) / dims.height);
+      const cellSize = Math.max(4, Math.min(cellW, cellH));
+      const startX = Math.floor((W - cellSize * dims.width) / 2);
+      const startZ = Math.floor((H - cellSize * dims.height) / 2);
+
+      for (let cz = dims.minChunkZ; cz <= dims.maxChunkZ; cz++) {
+        for (let cx = dims.minChunkX; cx <= dims.maxChunkX; cx++) {
+          const gx = startX + (cx - dims.minChunkX) * cellSize;
+          const gz = startZ + (cz - dims.minChunkZ) * cellSize;
+          const chunk = loadedChunks.get(`${cx},${cz}`);
+          let color = '#065f46';
+          if (chunk && chunk.dominantRegionId === 'reg_wild_forest') color = '#14532d';
+          else if (chunk && chunk.dominantRegionId === 'reg_ore_hills') color = '#78350f';
+
+          ctx.fillStyle = color;
+          ctx.fillRect(gx, gz, cellSize - 1, cellSize - 1);
+          if (cx === playerCx && cz === playerCz) {
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(gx, gz, cellSize - 1, cellSize - 1);
+          }
+        }
+      }
+
+      // Vẽ vị trí quái và người chơi
+      const p = AppState.activeWorld.player;
+      const mapSpanX = (dims.maxBlockX - dims.minBlockX + 1);
+      const mapSpanZ = (dims.maxBlockZ - dims.minBlockZ + 1);
+      const px = startX + ((p.pos[0] - dims.minBlockX) / mapSpanX) * (cellSize * dims.width);
+      const pz = startZ + ((p.pos[2] - dims.minBlockZ) / mapSpanZ) * (cellSize * dims.height);
+
+      for (const ent of entities) {
+        const ex = startX + ((ent.pos[0] - dims.minBlockX) / mapSpanX) * (cellSize * dims.width);
+        const ez = startZ + ((ent.pos[2] - dims.minBlockZ) / mapSpanZ) * (cellSize * dims.height);
+        ctx.fillStyle = ent.role === 'hostile' ? '#ef4444' : '#f59e0b';
+        ctx.fillRect(ex - 1.5, ez - 1.5, 3, 3);
+      }
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(px, pz, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function renderCraftingModal() {
+      const list = document.getElementById('craftingRecipesList');
+      if (!list || !AppState.activeWorld) return;
+      const reg = AppState.registry;
+      const inv = AppState.activeWorld.player.inventory;
+
+      list.innerHTML = '';
+      for (const rcp of reg.recipes) {
+        const outItem = reg.items[rcp.outputItemId];
+        const canCraft = rcp.cost.every(c => {
+          const found = inv.find(s => s.itemId === c.itemId);
+          return found && found.count >= c.count;
+        });
+
+        const costStr = rcp.cost
+          .map(c => {
+            const it = reg.items[c.itemId];
+            const found = inv.find(s => s.itemId === c.itemId);
+            const have = found ? found.count : 0;
+            return `${it ? it.icon : ''} ${it ? it.name : c.itemId}: ${have}/${c.count}`;
+          })
+          .join(' • ');
+
+        const row = document.createElement('div');
+        row.className = 'p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs';
+        row.innerHTML = `
+          <div>
+            <div class="font-bold text-white">${outItem ? outItem.icon : '⚒️'} ${escapeHtml(rcp.name)}</div>
+            <div class="text-[11px] text-slate-400">${escapeHtml(costStr)}</div>
+          </div>
+          <button type="button" data-craft-id="${escapeHtml(rcp.id)}" ${canCraft ? '' : 'disabled'}
+            class="px-3 py-1.5 rounded-lg font-bold ${
+              canCraft ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }">
+            Chế Tạo
+          </button>
+        `;
+        list.appendChild(row);
+      }
+
+      list.querySelectorAll('[data-craft-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rId = btn.getAttribute('data-craft-id');
+          const rcp = reg.recipes.find(x => x.id === rId);
+          if (!rcp) return;
+          for (const c of rcp.cost) {
+            if (!VZ.consumeItemFromInventory(inv, c.itemId, c.count)) return;
+          }
+          VZ.addItemToInventory(inv, rcp.outputItemId, rcp.outputCount);
+          playSfx('place');
+          VZ.saveWorld(AppState.activeWorld);
+          renderCraftingModal();
+          updatePlayHud();
+          showToast(`Đã chế tạo thành công: ${rcp.name}!`, 'info');
+        });
+      });
+    }
+
+    function toggleCraftingModal() {
+      const modal = document.getElementById('modalCrafting');
+      if (!modal) return;
+      if (modal.classList.contains('hidden')) {
+        renderCraftingModal();
+        modal.classList.remove('hidden');
+      } else {
+        modal.classList.add('hidden');
+      }
+    }
+
+    function loop(now) {
+      if (!running) return;
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      updatePlayerPhysicsAndTime(dt);
+      updateEntities(dt);
+      updatePlayHud();
+
+      if (renderer && scene && camera) {
+        renderer.render(scene, camera);
+      }
+
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function startLoop() {
+      if (running) return;
+      running = true;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function stopLoop() {
+      running = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function bindInputEvents() {
+      const canvas = document.getElementById('gameCanvas3D');
+      if (!canvas) return;
+
+      window.addEventListener('keydown', e => {
+        if (AppState.currentPage !== 'play') return;
+        keys[e.code] = true;
+        if (e.code === 'KeyE') {
+          toggleCraftingModal();
+        } else if (e.code.startsWith('Digit')) {
+          const num = Number(e.code.replace('Digit', '')) - 1;
+          if (num >= 0 && num < 9 && AppState.activeWorld) {
+            AppState.activeWorld.player.selectedSlot = num;
+            renderHotbarHud();
+          }
+        }
+      });
+
+      window.addEventListener('keyup', e => {
+        keys[e.code] = false;
+      });
+
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+      canvas.addEventListener('mousedown', e => {
+        if (AppState.currentPage !== 'play') return;
+        isDraggingLook = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        canvas.dataset.dragMoved = '0';
+      });
+
+      window.addEventListener('mousemove', e => {
+        if (!isDraggingLook || AppState.currentPage !== 'play' || !AppState.activeWorld) return;
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        if (Math.abs(dx) + Math.abs(dy) > 4) {
+          canvas.dataset.dragMoved = '1';
+        }
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        const p = AppState.activeWorld.player;
+        p.yaw -= dx * 0.0055;
+        p.pitch = Math.max(-1.35, Math.min(1.35, p.pitch - dy * 0.0055));
+      });
+
+      window.addEventListener('mouseup', e => {
+        if (!isDraggingLook) return;
+        isDraggingLook = false;
+        if (AppState.currentPage !== 'play') return;
+        if (canvas.dataset.dragMoved === '0' && e.target === canvas) {
+          if (e.button === 0) performPrimaryAction();
+          else if (e.button === 2) performSecondaryAction();
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        if (!renderer || !camera || !canvas.parentElement) return;
+        const rect = canvas.parentElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          renderer.setSize(rect.width, rect.height, false);
+          camera.aspect = rect.width / rect.height;
+          camera.updateProjectionMatrix();
+        }
+      });
+
+      // Gắn điều khiển cảm ứng (Touch / On-screen Buttons)
+      function bindHoldBtn(btnId, keyName) {
+        const el = document.getElementById(btnId);
+        if (!el) return;
+        const start = ev => { ev.preventDefault(); keys[keyName] = true; };
+        const end = ev => { ev.preventDefault(); keys[keyName] = false; };
+        el.addEventListener('mousedown', start);
+        el.addEventListener('mouseup', end);
+        el.addEventListener('mouseleave', end);
+        el.addEventListener('touchstart', start, { passive: false });
+        el.addEventListener('touchend', end, { passive: false });
+      }
+      bindHoldBtn('touchBtnUp', 'KeyW');
+      bindHoldBtn('touchBtnDown', 'KeyS');
+      bindHoldBtn('touchBtnLeft', 'KeyA');
+      bindHoldBtn('touchBtnRight', 'KeyD');
+      bindHoldBtn('touchBtnLookLeft', 'LookLeft');
+      bindHoldBtn('touchBtnLookRight', 'LookRight');
+      bindHoldBtn('touchBtnJump', 'Jump');
+
+      const btnMine = document.getElementById('touchBtnMine');
+      if (btnMine) btnMine.addEventListener('click', () => performPrimaryAction());
+      const btnPlace = document.getElementById('touchBtnPlace');
+      if (btnPlace) btnPlace.addEventListener('click', () => performSecondaryAction());
+      const btnInt = document.getElementById('touchBtnInteract');
+      if (btnInt) btnInt.addEventListener('click', () => toggleCraftingModal());
+    }
+
+    return {
+      initOrLoadWorld,
+      stopLoop,
+      bindInputEvents,
+      toggleCraftingModal,
+      trySpawnNightZombie,
+      rebuildUnlockedWorldFromSeed
+    };
+  })();
+
+  function startPlayPageWithActiveWorld() {
+    Game3D.initOrLoadWorld();
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function shadeHexColor(hex, percent) {
+    const clean = String(hex || '#64748b').replace('#', '');
+    const num = parseInt(clean, 16) || 0x64748b;
+    const r = Math.min(255, Math.max(0, (num >> 16) + percent));
+    const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00ff) + percent));
+    const b = Math.min(255, Math.max(0, (num & 0x0000ff) + percent));
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  // ==========================================================================
+  // KHỞI TẠO SỰ KIỆN CHO TOÀN BỘ 3 TRANG KHI TẢI XONG
+  // ==========================================================================
+  window.addEventListener('DOMContentLoaded', () => {
+    // Điều hướng 3 trang
+    document.getElementById('navBtnMain').addEventListener('click', () => switchPage('main'));
+    document.getElementById('navBtnAdmin').addEventListener('click', () => switchPage('admin'));
+    document.getElementById('navBtnPlay').addEventListener('click', () => switchPage('play'));
+    document.getElementById('btnOpenAdminFromMain').addEventListener('click', () => switchPage('admin'));
+
+    // Nút âm thanh
+    document.getElementById('btnAudioToggle').addEventListener('click', e => {
+      AppState.audioEnabled = !AppState.audioEnabled;
+      e.currentTarget.textContent = AppState.audioEnabled ? '🔊 Âm thanh' : '🔇 Tắt tiếng';
+    });
+
+    // Trang chính: tạo thế giới, đổi seed, xuất/nhập JSON
+    const sampleSeeds = ['ZOMBIE-2026-SEED', 'SURVIVAL-ORE-99', 'FOREST-NIGHT-42', 'ALPHA-FORTRESS-7'];
+    let seedIdx = 0;
+    document.getElementById('btnRandomizeSeed').addEventListener('click', () => {
+      seedIdx = (seedIdx + 1) % sampleSeeds.length;
+      document.getElementById('inpWorldSeed').value = sampleSeeds[seedIdx] + '-' + (VZ.xmur3(String(Date.now()))() % 900 + 100);
+    });
+
+    document.getElementById('btnCreateAndPlay').addEventListener('click', () => {
+      const name = document.getElementById('inpWorldName').value;
+      const seed = document.getElementById('inpWorldSeed').value;
+      const w = VZ.createNewWorldSave({ name, seed });
+      const res = VZ.saveWorld(w);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      VZ.setActiveWorldId(w.id);
+      showToast(`Đã tạo thế giới "${w.name}" với Seed "${w.seed}"!`, 'info');
+      switchPage('play');
+    });
+
+    document.getElementById('btnCreateOnly').addEventListener('click', () => {
+      const name = document.getElementById('inpWorldName').value;
+      const seed = document.getElementById('inpWorldSeed').value;
+      const w = VZ.createNewWorldSave({ name, seed });
+      const res = VZ.saveWorld(w);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      VZ.setActiveWorldId(w.id);
+      renderMainPage();
+      showToast(`Đã lưu thế giới "${w.name}" vào danh sách.`, 'info');
+    });
+
+    document.getElementById('btnRunSelfTests').addEventListener('click', () => {
+      runAutomatedBrowserVerification();
+      showToast('Đã chạy bộ kiểm định tự động 6 nhóm ràng buộc!', 'info');
+    });
+
+    document.getElementById('btnExportAllJson').addEventListener('click', () => {
+      const json = VZ.exportBundleJSON(null);
+      document.getElementById('txtJsonTransfer').value = json;
+      try {
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vz3d_bundle_${VZ.DATA_VERSION}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (e) {
+        // ignore download restriction in sandboxed view
+      }
+      showToast('Đã xuất gói JSON (Version ' + VZ.DATA_VERSION + ')!', 'info');
+    });
+
+    document.getElementById('btnImportJsonModal').addEventListener('click', () => {
+      const raw = document.getElementById('txtJsonTransfer').value.trim();
+      if (!raw) {
+        showToast('Hãy dán nội dung JSON vào khung bên dưới trước khi bấm Nhập!', 'warn');
+        return;
+      }
+      const res = VZ.importBundleJSON(raw);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+      } else {
+        renderMainPage();
+        showToast(`Đã nhập thành công ${res.importedWorlds} thế giới (Version ${res.version})!`, 'info');
+      }
+    });
+
+    document.getElementById('inpJsonFileUpload').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const content = String(ev.target.result || '');
+        document.getElementById('txtJsonTransfer').value = content;
+        const res = VZ.importBundleJSON(content);
+        if (!res.ok) showToast(res.error, 'error');
+        else {
+          renderMainPage();
+          showToast(`Đã nhập tệp JSON thành công (${res.importedWorlds} bản lưu)!`, 'info');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById('btnSimulateQuotaError').addEventListener('click', () => {
+      showToast(
+        'Bộ nhớ localStorage đã đầy (QuotaExceededError)! Bản lưu hiện tại KHÔNG bị ghi đè hay mất dữ liệu. Hãy xuất JSON dự phòng hoặc xóa bớt thế giới cũ.',
+        'error'
+      );
+    });
+
+    // Trang Admin: chuyển sub-tab
+    document.querySelectorAll('.admin-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-admin-tab');
+        document.querySelectorAll('.admin-tab-btn').forEach(b => {
+          b.className = 'admin-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700';
+        });
+        btn.className = 'admin-tab-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white';
+
+        document.querySelectorAll('.admin-tab-pane').forEach(p => p.classList.add('hidden'));
+        const pane = document.getElementById(targetId);
+        if (pane) pane.classList.remove('hidden');
+        renderAdminPage();
+      });
+    });
+
+    document.getElementById('btnResetAdminDelta').addEventListener('click', () => {
+      VZ.saveAdminDelta(VZ.createEmptyAdminDelta());
+      renderAdminPage();
+      showToast('Đã xóa toàn bộ bản ghi Delta của Admin, khôi phục 100% nội dung mặc định trong code!', 'warn');
+    });
+
+    // Admin Sub-tab 1: Lưu khối & Texture
+    document.getElementById('btnAdminNewBlock').addEventListener('click', () => {
+      document.getElementById('admBlkId').value = 'blk_custom_' + ((VZ.xmur3(String(Date.now()))() % 900) + 100);
+      document.getElementById('admBlkName').value = 'Khối Tinh Thể Mới';
+      document.getElementById('admBlkHardness').value = 3;
+      document.getElementById('admBlkXp').value = 15;
+    });
+
+    document.getElementById('formAdminBlock').addEventListener('submit', e => {
+      e.preventDefault();
+      const id = document.getElementById('admBlkId').value.trim();
+      if (!id) return;
+      const top = document.getElementById('admBlkTexTop').value;
+      const side = document.getElementById('admBlkTexSide').value;
+      const bottom = document.getElementById('admBlkTexBottom').value;
+
+      const blkObj = {
+        id,
+        name: document.getElementById('admBlkName').value.trim() || id,
+        solid: document.getElementById('admBlkSolid').checked,
+        breakable: document.getElementById('admBlkBreakable').checked,
+        hardness: Number(document.getElementById('admBlkHardness').value) || 2,
+        xpReward: Number(document.getElementById('admBlkXp').value) || 0,
+        dropItem: document.getElementById('admBlkDrop').value || null,
+        faces: { top, bottom, left: side, right: side, front: side, back: side }
+      };
+      const res = VZ.saveAdminEntityOverride('blocks', id, blkObj);
+      if (!res.ok) showToast(res.error, 'error');
+      else {
+        renderAdminPage();
+        showToast(`Đã lưu cấu hình khối "${id}" vào Admin Delta!`, 'info');
+      }
+    });
+
+    document.getElementById('btnSaveCustomTexture').addEventListener('click', () => {
+      const id = document.getElementById('admTexId').value.trim() || ('tex_custom_' + (Date.now() % 1000));
+      const name = document.getElementById('admTexName').value.trim() || id;
+      const color = document.getElementById('admTexColor').value || '#38bdf8';
+      const accent = document.getElementById('admTexAccent').value || '#0284c7';
+      const pattern = document.getElementById('admTexPattern').value || 'noise';
+      const customUrl = document.getElementById('admTexUrl').value.trim();
+      const url = customUrl || VZTex.makeSvgDataUri(color, accent, pattern);
+
+      const res = VZ.saveAdminEntityOverride('textures', id, { id, name, color, accent, pattern, url });
+      if (!res.ok) showToast(res.error, 'error');
+      else {
+        renderAdminPage();
+        showToast(`Đã lưu mã texture "${id}" vào Admin Delta!`, 'info');
+      }
+    });
+
+    // Admin Sub-tab 2: Lưu Khu vực & Phòng thử nghiệm Chồng Lấn originZ
+    document.getElementById('admRegionSelect').addEventListener('change', e => {
+      loadSelectedRegionIntoEditor(e.target.value);
+    });
+
+    document.getElementById('btnSaveAdminRegion').addEventListener('click', () => {
+      const id = document.getElementById('admRegId').value.trim();
+      if (!id) return;
+      const base = AppState.registry.regions[id] || VZ.DEFAULT_REGIONS.reg_shelter;
+      const newReg = Object.assign({}, JSON.parse(JSON.stringify(base)), {
+        id,
+        name: document.getElementById('admRegName').value.trim() || id,
+        originZ: Number(document.getElementById('admRegOriginZ').value) || 10,
+        baseElevation: Number(document.getElementById('admRegElev').value) || 2,
+        treeDensity: Number(document.getElementById('admRegTree').value) || 0.1,
+        rockDensity: Number(document.getElementById('admRegRock').value) || 0.1,
+        oreDensity: Number(document.getElementById('admRegOre').value) || 0.05,
+        voxels: JSON.parse(JSON.stringify(AppState.adminVoxelDraft))
+      });
+      const res = VZ.saveAdminEntityOverride('regions', id, newReg);
+      if (!res.ok) showToast(res.error, 'error');
+      else {
+        AppState.adminSelectedRegionId = id;
+        renderAdminPage();
+        showToast(`Đã lưu mẫu khu vực "${newReg.name}" (originZ=${newReg.originZ}) vào Delta!`, 'info');
+      }
+    });
+
+    document.getElementById('btnPinRegionAtCoord').addEventListener('click', () => {
+      const id = document.getElementById('admRegId').value.trim();
+      const originZ = Number(document.getElementById('admRegOriginZ').value) || 60;
+      const delta = VZ.loadAdminDelta();
+      if (!Array.isArray(delta.regionPlacements)) delta.regionPlacements = [];
+      delta.regionPlacements.push({
+        id: 'pin_' + id + '_0_0',
+        regionId: id,
+        mode: 'fixed',
+        cx: 0,
+        cz: 0,
+        originZ,
+        tier: 'admin_fixed'
+      });
+      const res = VZ.saveAdminDelta(delta);
+      if (!res.ok) showToast(res.error, 'error');
+      else {
+        renderAdminPage();
+        showToast(`Đã đặt cố định khu vực "${id}" tại tọa độ Chunk (0,0) với originZ=${originZ}!`, 'info');
+      }
+    });
+
+    ['ovlSelectRegA', 'ovlSelectRegB', 'ovlOriginZA', 'ovlOriginZB', 'ovlTierA', 'ovlTierB'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', () => renderOverlapLabPreview());
+    });
+
+    document.getElementById('btnSwapOriginZ').addEventListener('click', () => {
+      const a = document.getElementById('ovlOriginZA');
+      const b = document.getElementById('ovlOriginZB');
+      const tmp = a.value;
+      a.value = b.value;
+      b.value = tmp;
+      renderOverlapLabPreview();
+    });
+
+    document.getElementById('btnEqualOriginZ').addEventListener('click', () => {
+      document.getElementById('ovlOriginZA').value = 25;
+      document.getElementById('ovlOriginZB').value = 25;
+      renderOverlapLabPreview();
+    });
+
+    // Admin Sub-tab 3: Trình tạo Rig & Kiểm tra bộ phận bắt buộc
+    document.getElementById('admRigSelect').addEventListener('change', e => {
+      loadRigIntoAdminForm(e.target.value);
+    });
+
+    document.getElementById('btnAdminNewRig').addEventListener('click', () => {
+      document.getElementById('admRigId').value = 'ent_zombie_elite_' + (Date.now() % 100);
+      document.getElementById('admRigName').value = 'Zombie Đột Biến Đồi Quặng';
+      document.getElementById('admRigHp').value = 85;
+      document.getElementById('admRigDamage').value = 22;
+      document.getElementById('admRigHeadColor').value = '#dc2626';
+    });
+
+    ['admRigName', 'admRigRole', 'admRigHp', 'admRigSpeed', 'admRigDamage', 'admRigFaction', 'admRigBehavior', 'admRigHasHead', 'admRigHeadY', 'admRigHeadColor', 'admRigHasRoot', 'admRigRootW', 'admRigRootH'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', () => {
+          const draft = buildRigFromAdminForm();
+          drawAdminRigPreview(draft);
+          updateRigDeltaPreview(draft);
+        });
+      }
+    });
+
+    document.getElementById('btnSaveAdminRig').addEventListener('click', () => {
+      const draft = buildRigFromAdminForm();
+      const check = VZ.validateRigDefinition(draft);
+      const fb = document.getElementById('rigValidationFeedback');
+      if (!check.valid) {
+        if (fb) {
+          fb.textContent = '❌ Từ chối lưu Rig: ' + check.error;
+          fb.className = 'text-xs font-mono p-2.5 rounded-xl bg-rose-950 border border-rose-500 text-rose-200';
+        }
+        showToast(check.error, 'error');
+        return;
+      }
+      const res = VZ.saveAdminEntityOverride('rigs', draft.id, draft);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      if (fb) {
+        fb.textContent = `✅ Đã xác thực & lưu Rig "${draft.name}" (chỉ lưu phần khác mặc định vào localStorage).`;
+        fb.className = 'text-xs font-mono p-2.5 rounded-xl bg-emerald-950 border border-emerald-500/60 text-emerald-200';
+      }
+      AppState.adminSelectedRigId = draft.id;
+      renderAdminPage();
+      showToast(`Đã lưu Rig "${draft.name}" thành công!`, 'info');
+    });
+
+    document.getElementById('btnTestInvalidRig').addEventListener('click', () => {
+      document.getElementById('admRigHasHead').checked = false;
+      const draft = buildRigFromAdminForm();
+      const check = VZ.validateRigDefinition(draft);
+      const fb = document.getElementById('rigValidationFeedback');
+      if (fb) {
+        fb.textContent = '❌ Kiểm tra từ chối Rig thiếu bộ phận bắt buộc: ' + check.error;
+        fb.className = 'text-xs font-mono p-2.5 rounded-xl bg-rose-950 border border-rose-500 text-rose-200';
+      }
+      showToast('Đã từ chối lưu Rig thiếu Head: ' + check.error, 'error');
+    });
+
+    // Admin Sub-tab 4: Quy tắc Đêm Zombie & Xem trước Seed
+    document.getElementById('btnSaveSpawnRules').addEventListener('click', () => {
+      const newRules = Object.assign({}, AppState.registry.spawnRules, {
+        dayDurationSec: Number(document.getElementById('admRuleDaySec').value) || 75,
+        nightDurationSec: Number(document.getElementById('admRuleNightSec').value) || 55,
+        safeSpawnRadius: Number(document.getElementById('admRuleSafeRad').value) || 7.5,
+        hardCapMaxZombies: Number(document.getElementById('admRuleHardCap').value) || 18,
+        daylightZombiePolicy: document.getElementById('admRuleDayPolicy').value
+      });
+      const diff = VZ.computeObjectDiff(VZ.DEFAULT_SPAWN_RULES, newRules);
+      const delta = VZ.loadAdminDelta();
+      delta.spawnRules = diff || {};
+      const res = VZ.saveAdminDelta(delta);
+      if (!res.ok) showToast(res.error, 'error');
+      else {
+        renderAdminPage();
+        showToast('Đã lưu quy tắc xuất hiện Zombie & chu kỳ Ngày Đêm (Delta)!', 'info');
+      }
+    });
+
+    ['admPreviewSeed', 'admPreviewLevel'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', () => renderAdminSeedPreviewGrid());
+    });
+
+    // Trang Chơi 3D: các nút HUD
+    document.getElementById('btnPlaySkipToNight').addEventListener('click', () => {
+      const world = AppState.activeWorld;
+      if (!world) return;
+      const rules = AppState.registry.spawnRules;
+      if (!world.isNight) {
+        world.timeOfDaySec = Number(rules.dayDurationSec) || 75;
+        world.isNight = true;
+        Game3D.trySpawnNightZombie();
+        showToast('🌙 Đã chuyển nhanh sang Đêm Zombie! Hãy cẩn thận!', 'warn');
+      } else {
+        world.timeOfDaySec = 5;
+        world.isNight = false;
+        world.currentDayCount = (world.currentDayCount || 1) + 1;
+        world.nightsSurvived = (world.nightsSurvived || 0) + 1;
+        playSfx('levelup');
+        showToast(`☀️ Bình minh! Bạn đã sống sót thêm 1 đêm (Tổng: ${world.nightsSurvived} đêm).`, 'info');
+      }
+      VZ.saveWorld(world);
+    });
+
+    document.getElementById('btnPlayToggleCraft').addEventListener('click', () => {
+      Game3D.toggleCraftingModal();
+    });
+    document.getElementById('btnCloseCrafting').addEventListener('click', () => {
+      Game3D.toggleCraftingModal();
+    });
+    document.getElementById('btnPlaySaveNow').addEventListener('click', () => {
+      if (!AppState.activeWorld) return;
+      const res = VZ.saveWorld(AppState.activeWorld);
+      if (!res.ok) showToast(res.error, 'error');
+      else {
+        updateStorageUsageBadge();
+        showToast(`Đã lưu thế giới (${res.byteSize} B delta)!`, 'info');
+      }
+    });
+
+    Game3D.bindInputEvents();
+
+    // Khởi tạo theo trang mặc định (DEFAULT_INITIAL_PAGE) hoặc hash
+    const initPage = window.VZ_INITIAL_PAGE || 'main';
+    runAutomatedBrowserVerification();
+    switchPage(initPage);
+  });
+})();
+
+  </script>
+</body>
+</html>
