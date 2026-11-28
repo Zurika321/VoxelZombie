@@ -1,13 +1,16 @@
 // ============================================================================
-// SHARED CORE ENGINE: Voxel Zombie Survival 3D
-// Chứa: PRNG theo seed, Mặc định trong code, Delta Storage, Công thức Map theo
-// cấp, Chồng lấn khu vực theo originZ, Rig chuẩn, XP và Đêm Zombie.
+// SHARED CORE ENGINE: Voxel Zombie Survival 3D (v1.3.0)
+// Chứa: PRNG theo seed, Mặc định trong code, Delta Storage + Xuất Full JSON
+// Mặc Định cho Admin, Công thức Map theo cấp, Chồng lấn khu vực theo originZ,
+// Độ cao 32 block, Scatter Rules (từ yMin..yMax theo số lượng cố định theo seed),
+// Công trình biến thể (Structures) có thể đè khối không khí (VOID) và lớp móng
+// dưới chân lên khu vực được spawn, Rig chuẩn, XP và Đêm Zombie.
 // ============================================================================
 (function(global) {
   'use strict';
 
-  const DATA_VERSION = '1.2.0';
-  const MAP_ALGO_VERSION = 'v1.0-deterministic';
+  const DATA_VERSION = '1.3.0';
+  const MAP_ALGO_VERSION = 'v1.1-deterministic-32h';
   const STORAGE_KEYS = {
     ADMIN_DELTA: 'vz3d_admin_delta_v1',
     WORLDS_INDEX: 'vz3d_worlds_index_v1',
@@ -15,14 +18,14 @@
     ACTIVE_WORLD_ID: 'vz3d_active_world_id_v1'
   };
 
-  // Ký hiệu đặc biệt trong mẫu khu vực (voxels):
+  // Ký hiệu đặc biệt trong mẫu khu vực / công trình (voxels):
   // - undefined / không có key: "không đặt gì tại vị trí này" (giữ nguyên tầng dưới)
-  // - "__VOID__": "cố ý xóa khối ở vị trí này" (tạo cửa, lối đi hoặc khoảng trống)
+  // - "__VOID__": "cố ý xóa khối / làm khối không khí ở vị trí này" (tạo cửa, lối đi, khoảng trống trong nhà)
   const VOID_CELL = '__VOID__';
 
-  // Kích thước chunk / ô khu vực thống nhất (số nguyên)
+  // Kích thước chunk / ô khu vực thống nhất (số nguyên) và độ cao tối đa 32 block
   const CHUNK_SIZE = 8; // 8x8 block mỗi ô khu vực (chunk)
-  const MAX_HEIGHT = 16;
+  const MAX_HEIGHT = 32; // Hỗ trợ độ cao tùy ý tối đa 32 block trong trình vẽ khu vực và thế giới
   const DEFAULT_W0 = 3;
   const DEFAULT_H0 = 3;
 
@@ -51,20 +54,17 @@
     };
   }
 
-  // Tạo hàm PRNG độc lập cho một chuỗi khóa xác định (seed + tọa độ + salt)
   function createSeededRNG(seedStr, salt = '') {
     const seedFn = xmur3(String(seedStr) + '::' + MAP_ALGO_VERSION + '::' + String(salt));
     return mulberry32(seedFn());
   }
 
-  // Hàm băm 2D/3D trả về số thực [0, 1) hoàn toàn độc lập với thứ tự gọi
   function coordHashFloat(seedStr, x, y, z = 0, tag = 'terrain') {
     const key = `${seedStr}|${MAP_ALGO_VERSION}|${tag}|${x}|${y}|${z}`;
     const h = xmur3(key)();
     return (h >>> 0) / 4294967296;
   }
 
-  // Value noise 2D mượt cho địa hình theo seed (hỗ trợ tọa độ âm & ranh giới chunk)
   function smoothNoise2D(seedStr, wx, wz, scale = 12) {
     const sx = wx / scale;
     const sz = wz / scale;
@@ -275,16 +275,78 @@
     }
   };
 
-  // ÍT NHẤT 3 KHU VỰC MẶC ĐỊNH:
-  // 1. reg_shelter (Vùng trú ẩn): nơi xuất hiện ban đầu (0,0), luôn đảm bảo đủ cây + đá cơ bản + đèn/bàn chế tạo.
-  // 2. reg_wild_forest (Rừng hoang): nhiều cây, có sinh vật trung tính, ít quặng, tầm nhìn đêm hạn chế.
-  // 3. reg_ore_hills (Đồi quặng): đá và các loại quặng trên mặt đất, ít cây, rủi ro cao vào ban đêm.
+  // CÔNG TRÌNH BIẾN THỂ MẶC ĐỊNH (STRUCTURES: Cây cổ thụ, Nhà trú ẩn, Tháp canh đá)
+  // Dùng làm biến thể đặt trên khu vực:
+  // - Có thể chứa khối không khí (VOID_CELL) để làm rỗng lòng nhà/cửa đè lên khu vực được spawn.
+  // - Có foundationBlockId (block dưới chân nó) để tự động đè nền móng xuống khu vực bên dưới ngay tại chân công trình.
+  const DEFAULT_STRUCTURES = {
+    str_shelter_cabin: {
+      id: 'str_shelter_cabin',
+      name: 'Nhà Trú Ẩn Khởi Đầu (Có Cửa & Móng Đè Khu Vực)',
+      width: 5,
+      height: 4,
+      depth: 5,
+      foundationBlockId: 'blk_brick', // Block dưới chân đè trực tiếp lên mặt đất khu vực nơi spawn
+      clearInteriorAir: true,         // Cho phép khối không khí (__VOID__) bên trong đè xóa cây/đá của khu vực
+      voxels: {
+        // Sàn & Tường tầng 1 (Y=0 tương đối so với mặt đất tại điểm đặt), lòng nhà là VOID_CELL (khối không khí)
+        '0,0,0': 'blk_plank', '1,0,0': 'blk_plank', '2,0,0': 'blk_plank',
+        '0,0,1': 'blk_plank', '1,0,1': VOID_CELL,   '2,0,1': 'blk_plank',
+        '0,0,2': 'blk_plank', '1,0,2': VOID_CELL,   '2,0,2': VOID_CELL,
+        // Tầng 2 (Y=1): Cửa ra vào dùng VOID_CELL đè lên khu vực
+        '0,1,0': 'blk_plank', '1,1,0': 'blk_lamp',  '2,1,0': 'blk_plank',
+        '0,1,1': 'blk_plank', '1,1,1': VOID_CELL,   '2,1,1': 'blk_plank',
+        '0,1,2': 'blk_plank', '1,1,2': VOID_CELL,   '2,1,2': VOID_CELL,
+        // Mái (Y=2)
+        '0,2,0': 'blk_plank', '1,2,0': 'blk_plank', '2,2,0': 'blk_plank',
+        '0,2,1': 'blk_plank', '1,2,1': 'blk_plank', '2,2,1': 'blk_plank',
+        '0,2,2': 'blk_plank', '1,2,2': 'blk_plank', '2,2,2': 'blk_plank'
+      }
+    },
+    str_ancient_oak: {
+      id: 'str_ancient_oak',
+      name: 'Cây Cổ Thụ Biến Thể (Đè Gốc Đất & Xóa Tán Xung Quanh)',
+      width: 3,
+      height: 5,
+      depth: 3,
+      foundationBlockId: 'blk_dirt', // Đè khối đất dưới chân gốc cây lên địa hình khu vực
+      clearInteriorAir: true,
+      voxels: {
+        '0,0,0': VOID_CELL,    '1,0,0': VOID_CELL,  '2,0,0': VOID_CELL,
+        '0,0,1': VOID_CELL,    '1,0,1': 'blk_wood', '2,0,1': VOID_CELL,
+        '0,0,2': VOID_CELL,    '1,0,2': VOID_CELL,  '2,0,2': VOID_CELL,
+        '1,1,1': 'blk_wood',
+        '1,2,1': 'blk_wood',
+        '0,2,1': 'blk_leaves', '2,2,1': 'blk_leaves', '1,2,0': 'blk_leaves', '1,2,2': 'blk_leaves',
+        '1,3,1': 'blk_leaves', '0,3,1': 'blk_leaves', '2,3,1': 'blk_leaves', '1,3,0': 'blk_leaves', '1,3,2': 'blk_leaves'
+      }
+    },
+    str_ore_watchtower: {
+      id: 'str_ore_watchtower',
+      name: 'Trụ Đá Quặng Lộ Thiên (Đè Đá Nền Dưới Chân)',
+      width: 3,
+      height: 4,
+      depth: 3,
+      foundationBlockId: 'blk_stone',
+      clearInteriorAir: true,
+      voxels: {
+        '0,0,0': 'blk_stone', '1,0,0': 'blk_stone',    '2,0,0': 'blk_stone',
+        '0,0,1': 'blk_stone', '1,0,1': 'blk_iron_ore', '2,0,1': VOID_CELL,
+        '0,0,2': 'blk_stone', '1,0,2': VOID_CELL,      '2,0,2': 'blk_stone',
+        '1,1,1': 'blk_coal_ore',
+        '1,2,1': 'blk_gold_ore'
+      }
+    }
+  };
+
+  // ÍT NHẤT 3 KHU VỰC MẶC ĐỊNH (Bổ sung maxHeight tới 32, scatterRules từ yMin..yMax theo số lượng cố định theo seed, và structureVariants)
   const DEFAULT_REGIONS = {
     reg_shelter: {
       id: 'reg_shelter',
       name: 'Vùng Trú Ẩn Khởi Đầu',
       biomeType: 'shelter',
       originZ: 10,
+      maxHeight: 32,
       baseElevation: 2,
       treeDensity: 0.14,
       rockDensity: 0.12,
@@ -293,55 +355,72 @@
       nightHazardMultiplier: 0.75,
       neutralSpawnChance: 0.35,
       guaranteedStarterResources: true,
-      description: 'Nơi xuất hiện ban đầu, luôn có sẵn cây gỗ, tảng đá cơ bản và bàn chế tạo để làm công cụ đầu tiên.',
-      // Mẫu công trình nhỏ ở trung tâm vùng trú ẩn (có dùng VOID_CELL làm lối đi)
+      description: 'Nơi xuất hiện ban đầu, luôn có sẵn cây gỗ, tảng đá cơ bản, công trình nhà trú ẩn và bàn chế tạo.',
       voxels: {
-        '2,1,2': 'blk_plank', '3,1,2': 'blk_plank', '4,1,2': 'blk_plank',
-        '2,1,4': 'blk_plank', '3,1,4': VOID_CELL,   '4,1,4': 'blk_plank',
-        '2,2,2': 'blk_plank', '3,2,2': 'blk_lamp',  '4,2,2': 'blk_plank',
-        '2,2,4': 'blk_plank', '3,2,4': VOID_CELL,   '4,2,4': 'blk_plank',
         '5,1,3': 'blk_crate'
-      }
+      },
+      // Quy tắc rải khối theo dải Y (từ yMin đến yMax xuất hiện đúng count khối theo random của seed, tải lại map đúng seed vẫn giữ nguyên vị trí & số lượng)
+      scatterRules: [
+        { id: 'sc_shelter_coal', blockId: 'blk_coal_ore', yMin: 2, yMax: 3, count: 2 }
+      ],
+      // Công trình biến thể trên khu vực (cây, nhà...) đè khối không khí hoặc block dưới chân lên khu vực được spawn
+      structureVariants: [
+        { id: 'sv_shelter_cabin', structureId: 'str_shelter_cabin', countPerChunk: 1, spawnChance: 1.0, fixedLocalX: 2, fixedLocalZ: 2, overrideFoundationBlockId: 'blk_brick' }
+      ]
     },
     reg_wild_forest: {
       id: 'reg_wild_forest',
       name: 'Rừng Hoang Rậm Rạp',
       biomeType: 'forest',
       originZ: 20,
+      maxHeight: 32,
       baseElevation: 2,
-      treeDensity: 0.28,
+      treeDensity: 0.24,
       rockDensity: 0.05,
       oreDensity: 0.02,
-      nightFogMultiplier: 1.45, // Tầm nhìn ban đêm hạn chế
+      nightFogMultiplier: 1.45,
       nightHazardMultiplier: 1.1,
-      neutralSpawnChance: 0.65, // Nhiều sinh vật trung tính
+      neutralSpawnChance: 0.65,
       guaranteedStarterResources: false,
       description: 'Nhiều cây cổ thụ và sinh vật trung tính, ít quặng; sương mù dày làm giảm tầm nhìn vào ban đêm.',
       voxels: {
         '1,1,1': 'blk_wood', '1,2,1': 'blk_wood', '1,3,1': 'blk_leaves'
-      }
+      },
+      scatterRules: [
+        { id: 'sc_forest_wood_pile', blockId: 'blk_wood', yMin: 3, yMax: 4, count: 3 }
+      ],
+      structureVariants: [
+        { id: 'sv_forest_oak', structureId: 'str_ancient_oak', countPerChunk: 2, spawnChance: 0.85, overrideFoundationBlockId: 'blk_dirt' }
+      ]
     },
     reg_ore_hills: {
       id: 'reg_ore_hills',
       name: 'Đồi Quặng Lộ Thiên',
       biomeType: 'ore_hills',
       originZ: 30,
+      maxHeight: 32,
       baseElevation: 3,
       treeDensity: 0.03,
-      rockDensity: 0.22,
-      oreDensity: 0.16, // Nhiều đá và quặng lộ thiên trên mặt đất
+      rockDensity: 0.20,
+      oreDensity: 0.15,
       nightFogMultiplier: 1.15,
-      nightHazardMultiplier: 1.5, // Rủi ro cao hơn vào ban đêm
+      nightHazardMultiplier: 1.5,
       neutralSpawnChance: 0.15,
       guaranteedStarterResources: false,
-      description: 'Địa hình đồi đá cao với nhiều mạch quặng than, sắt, vàng lộ thiên trên mặt đất; ít cây và zombie hung hãn về đêm.',
+      description: 'Địa hình đồi đá cao với các dải quặng phân tầng theo độ cao Y và trụ đá quặng biến thể.',
       voxels: {
         '6,1,6': 'blk_stone', '6,2,6': 'blk_coal_ore', '5,1,6': 'blk_iron_ore'
-      }
+      },
+      scatterRules: [
+        { id: 'sc_hills_iron_band', blockId: 'blk_iron_ore', yMin: 2, yMax: 5, count: 4 },
+        { id: 'sc_hills_gold_peak', blockId: 'blk_gold_ore', yMin: 4, yMax: 8, count: 2 }
+      ],
+      structureVariants: [
+        { id: 'sv_hills_tower', structureId: 'str_ore_watchtower', countPerChunk: 1, spawnChance: 0.8, overrideFoundationBlockId: 'blk_stone' }
+      ]
     }
   };
 
-  // Mẫu cấu trúc khu vực đặt theo seed hoặc cố định (Region Templates / Stamp Structures)
   const DEFAULT_REGION_PLACEMENTS = [
     {
       id: 'place_origin_shelter',
@@ -355,9 +434,6 @@
     }
   ];
 
-  // PLAYER, QUÁI VÀ RIG MẶC ĐỊNH
-  // Mỗi rig bắt buộc có: Head, Humanoid (thành phần dữ liệu, không phải khối cơ thể), và HumanoidRootPart (gốc vị trí & va chạm).
-  // Có thể thêm Torso, tay, chân và bộ phận tùy chọn. Thanh máu gắn phía trên Head và đi theo Head.
   const DEFAULT_RIGS = {
     ent_player: {
       id: 'ent_player',
@@ -369,7 +445,7 @@
         walkSpeed: 4.8,
         jumpPower: 7.2,
         attackDamage: 18,
-        attackRange: 3.2,
+        attackRange: 3.4,
         faction: 'survivor',
         state: 'idle',
         behaviorOnHit: 'player_controlled'
@@ -447,7 +523,6 @@
         attackRange: 1.3,
         faction: 'wildlife',
         state: 'wander',
-        // Sinh vật trung tính không tự tấn công; hành vi khi bị đánh được cấu hình riêng ('flee' hoặc 'retaliate')
         behaviorOnHit: 'flee'
       },
       HumanoidRootPart: {
@@ -472,7 +547,6 @@
     }
   };
 
-  // VẬT PHẨM VÀ CÔNG CỤ MẶC ĐỊNH
   const DEFAULT_ITEMS = {
     itm_wood_pickaxe: {
       id: 'itm_wood_pickaxe',
@@ -588,29 +662,27 @@
     }
   };
 
-  // QUY TẮC XUẤT HIỆN, NGÀY ĐÊM & XP MẶC ĐỊNH TRONG CODE
   const DEFAULT_SPAWN_RULES = {
-    dayDurationSec: 75,         // Thời lượng 1 ngày
-    nightDurationSec: 55,       // Thời lượng 1 đêm
-    safeSpawnRadius: 7.5,       // Khoảng cách an toàn tối thiểu quanh người chơi khi sinh zombie
+    dayDurationSec: 75,
+    nightDurationSec: 55,
+    safeSpawnRadius: 7.5,
     maxSpawnRadius: 18.0,
-    baseMaxZombies: 4,          // Số zombie tối đa đêm 1
-    zombiesPerNightAdd: 2,      // Tăng thêm mỗi đêm
-    hardCapMaxZombies: 18,      // Giới hạn trên (upper cap) tránh giật lag
-    baseSpawnIntervalSec: 5.0,  // Tốc độ sinh cơ bản
-    minSpawnIntervalSec: 1.6,   // Giới hạn dưới khoảng cách thời gian sinh
-    hpScalePerNight: 0.18,      // Máu zombie tăng 18% mỗi đêm sống sót
-    maxHpMultiplier: 3.5,       // Giới hạn trên hệ số máu
-    dmgScalePerNight: 0.14,     // Sát thương tăng 14% mỗi đêm
-    maxDmgMultiplier: 3.0,      // Giới hạn trên hệ số sát thương
-    speedScalePerNight: 0.05,   // Tốc độ chạy tăng 5% mỗi đêm
+    baseMaxZombies: 4,
+    zombiesPerNightAdd: 2,
+    hardCapMaxZombies: 18,
+    baseSpawnIntervalSec: 5.0,
+    minSpawnIntervalSec: 1.6,
+    hpScalePerNight: 0.18,
+    maxHpMultiplier: 3.5,
+    dmgScalePerNight: 0.14,
+    maxDmgMultiplier: 3.0,
+    speedScalePerNight: 0.05,
     maxSpeedMultiplier: 1.55,
-    // Ban ngày: ngừng sinh zombie mới. Quy tắc nhất quán cho zombie đang tồn tại khi trời sáng:
-    // 'burn_despawn': zombie bốc cháy dưới nắng và biến mất sau vài giây (mặc định nhất quán)
-    // 'persist': zombie tiếp tục hoạt động ban ngày
     daylightZombiePolicy: 'burn_despawn',
-    xpBaseThreshold: 40,        // Ngưỡng XP lên cấp 2
-    xpThresholdGrowth: 30,      // Tăng thêm mỗi cấp
+    xpBaseThreshold: 40,
+    xpThresholdGrowth: 30,
+    baseBreakTimeSec: 0.5, // Thời gian nhấn giữ cơ bản để phá khối độ cứng = 1 (0.5s), cộng thêm theo độ cứng
+    hardnessBreakFactorSec: 0.25, // Mỗi điểm độ cứng > 1 cộng thêm 0.25s
     w0: DEFAULT_W0,
     h0: DEFAULT_H0
   };
@@ -661,13 +733,12 @@
   ];
 
   // ==========================================================================
-  // 3. QUẢN LÝ LOCALSTORAGE AN TOÀN & DELTA STORAGE (KHÔNG SAO CHÉP MẶC ĐỊNH)
+  // 3. QUẢN LÝ LOCALSTORAGE AN TOÀN, DELTA STORAGE & XUẤT JSON FULL MẶC ĐỊNH
   // ==========================================================================
   function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
   }
 
-  // Tính phần khác biệt (delta) giữa object đã sửa và object mặc định
   function computeObjectDiff(defaultObj, modifiedObj) {
     if (!defaultObj) return deepClone(modifiedObj);
     const diff = {};
@@ -687,13 +758,14 @@
     return {
       version: DATA_VERSION,
       updatedAt: null,
-      blocks: {},            // id -> delta fields hoặc full custom block, hoặc { _disabled: true }
-      textures: {},          // id -> { name, color, accent, pattern, url }
-      regions: {},           // id -> delta fields hoặc custom region
-      regionPlacements: [],  // Danh sách khu vực đặt cố định hoặc quy tắc đặt thêm của admin
-      rigs: {},              // id -> delta fields hoặc custom rig
-      items: {},             // id -> delta fields hoặc custom item
-      spawnRules: {}         // chỉ lưu những khóa khác với DEFAULT_SPAWN_RULES
+      blocks: {},
+      textures: {},
+      regions: {},
+      structures: {},
+      regionPlacements: [],
+      rigs: {},
+      items: {},
+      spawnRules: {}
     };
   }
 
@@ -754,7 +826,6 @@
     return safeLocalStorageSet(STORAGE_KEYS.ADMIN_DELTA, JSON.stringify(clean));
   }
 
-  // Hợp nhất dữ liệu mặc định trong code với phần delta của Admin khi chạy
   function getEffectiveRegistry(customDelta = null) {
     const delta = customDelta || loadAdminDelta();
     const defaultTex = (global.VZTextures && global.VZTextures.DEFAULT_TEXTURES) || {};
@@ -797,6 +868,7 @@
 
     const textures = mergeCatalog(defaultTex, delta.textures);
     const blocks = mergeCatalog(DEFAULT_BLOCKS, delta.blocks);
+    const structures = mergeCatalog(DEFAULT_STRUCTURES, delta.structures);
     const regions = mergeCatalog(DEFAULT_REGIONS, delta.regions);
     const rigs = mergeCatalog(DEFAULT_RIGS, delta.rigs);
     const items = mergeCatalog(DEFAULT_ITEMS, delta.items);
@@ -819,6 +891,7 @@
       version: DATA_VERSION,
       textures,
       blocks,
+      structures,
       regions,
       regionPlacements: placements,
       rigs,
@@ -828,11 +901,11 @@
     };
   }
 
-  // Lưu thay đổi 1 thực thể từ Admin mà chỉ ghi phần khác biệt so với mặc định
   function saveAdminEntityOverride(category, id, newEntityObj) {
     const defaultsMap = {
       blocks: DEFAULT_BLOCKS,
       textures: (global.VZTextures && global.VZTextures.DEFAULT_TEXTURES) || {},
+      structures: DEFAULT_STRUCTURES,
       regions: DEFAULT_REGIONS,
       rigs: DEFAULT_RIGS,
       items: DEFAULT_ITEMS
@@ -877,6 +950,79 @@
     return saveAdminDelta(delta);
   }
 
+  // Xuất JSON ĐẦY ĐỦ (Gộp cả Mặc định + Các chỉnh sửa của Admin) để người dùng dùng nâng cấp code mặc định mới!
+  function exportAdminFullCatalogJSON() {
+    const reg = getEffectiveRegistry();
+    // Không xuất chuỗi SVG data URI dài vào mã code nếu là texture mặc định, giữ gọn sạch để copy vào code
+    const cleanTextures = {};
+    for (const [k, t] of Object.entries(reg.textures)) {
+      cleanTextures[k] = {
+        id: t.id,
+        name: t.name,
+        color: t.color,
+        accent: t.accent,
+        pattern: t.pattern,
+        customUrl: t.url && !t.url.startsWith('data:image/svg+xml') ? t.url : undefined
+      };
+    }
+    return JSON.stringify(
+      {
+        exportType: 'VZ3D_FULL_MERGED_DEFAULTS_FOR_CODE_UPGRADE',
+        version: DATA_VERSION,
+        mapAlgoVersion: MAP_ALGO_VERSION,
+        exportedAt: new Date().toISOString(),
+        note: 'Bản JSON này gộp toàn bộ cấu hình mặc định VÀ mọi chỉnh sửa của Admin (Blocks, Textures, Regions, ScatterRules, Structures, Rigs, Items, SpawnRules) để bạn dán nâng cấp trực tiếp vào code mặc định. Trong khi đó localStorage vẫn chỉ lưu Delta gọn nhẹ.',
+        DEFAULT_BLOCKS: reg.blocks,
+        DEFAULT_TEXTURES: cleanTextures,
+        DEFAULT_STRUCTURES: reg.structures,
+        DEFAULT_REGIONS: reg.regions,
+        DEFAULT_REGION_PLACEMENTS: reg.regionPlacements,
+        DEFAULT_RIGS: reg.rigs,
+        DEFAULT_ITEMS: reg.items,
+        DEFAULT_SPAWN_RULES: reg.spawnRules
+      },
+      null,
+      2
+    );
+  }
+
+  // Nhập JSON Full Catalog từ Admin và tự động bóc tách phần khác biệt (Delta) để lưu vào localStorage
+  function importAdminFullOrDeltaJSON(jsonStr) {
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonStr);
+    } catch (e) {
+      return { ok: false, error: 'JSON không hợp lệ: ' + e.message };
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, error: 'Dữ liệu JSON rỗng.' };
+    }
+    if (parsed.exportType === 'VZ3D_FULL_MERGED_DEFAULTS_FOR_CODE_UPGRADE') {
+      const categories = [
+        ['blocks', parsed.DEFAULT_BLOCKS],
+        ['structures', parsed.DEFAULT_STRUCTURES],
+        ['regions', parsed.DEFAULT_REGIONS],
+        ['rigs', parsed.DEFAULT_RIGS],
+        ['items', parsed.DEFAULT_ITEMS]
+      ];
+      for (const [cat, mapObj] of categories) {
+        if (mapObj && typeof mapObj === 'object') {
+          for (const [id, ent] of Object.entries(mapObj)) {
+            saveAdminEntityOverride(cat, id, ent);
+          }
+        }
+      }
+      if (parsed.DEFAULT_SPAWN_RULES) {
+        const diff = computeObjectDiff(DEFAULT_SPAWN_RULES, parsed.DEFAULT_SPAWN_RULES);
+        const d = loadAdminDelta();
+        d.spawnRules = diff || {};
+        saveAdminDelta(d);
+      }
+      return { ok: true, mode: 'full_catalog_merged_to_delta' };
+    }
+    return importBundleJSON(jsonStr);
+  }
+
   // ==========================================================================
   // 4. KIỂM TRA RIG NHÂN VẬT (BẮT BUỘC Head, Humanoid, HumanoidRootPart)
   // ==========================================================================
@@ -914,10 +1060,6 @@
   // ==========================================================================
   // 5. CÔNG THỨC TẠO MAP VÀ MỞ RỘNG THEO CẤP (LEVEL EXPANSION)
   // ==========================================================================
-  // Với cấp L >= 1:
-  // width(L)  = W0 + 2 * (L - 1)
-  // height(L) = H0 + 2 * floor((L - 1) / 2)
-  // Không tạo nửa khu vực!
   function getMapDimensionsForLevel(level, w0 = DEFAULT_W0, h0 = DEFAULT_H0) {
     const L = Math.max(1, Math.floor(Number(level) || 1));
     const width = w0 + 2 * (L - 1);
@@ -925,7 +1067,6 @@
     const fullRowsEachSide = Math.floor((L - 1) / 2);
     const height = h0 + 2 * fullRowsEachSide;
 
-    // Tâm map tại ô khu vực (0, 0) khi W0, H0 lẻ (mặc định 3x3 -> [-1..1] x [-1..1])
     const minChunkX = -Math.floor(width / 2);
     const maxChunkX = minChunkX + width - 1;
     const minChunkZ = -Math.floor(height / 2);
@@ -989,14 +1130,6 @@
   // ==========================================================================
   // 6. PHÂN BỐ KHU VỰC THEO SEED & ƯU TIÊN CHỒNG LẤN (ORIGIN_Z & TIERS)
   // ==========================================================================
-  // Thứ tự tầng ưu tiên (cao xuống thấp):
-  // Tầng 4 (cao nhất): Thay đổi đã lưu của người chơi (playerMods: đặt khối hoặc xóa khối)
-  // Tầng 3: Khu vực do Admin đặt cố định (tier: 'admin_fixed')
-  // Tầng 2: Mẫu khu vực được seed chọn (tier: 'seed_template')
-  // Tầng 1: Địa hình mặc định theo khu vực sinh thái (tier: 'base_terrain')
-  // Trong cùng một tầng ưu tiên: so sánh originZ cao hơn thắng; nếu originZ bằng nhau,
-  // so sánh regionId theo thứ tự từ điển cố định (localeCompare / >) để không phụ thuộc thứ tự tải.
-
   function compareRegionPriority(a, b) {
     const tierOrder = { base_terrain: 1, seed_template: 2, admin_fixed: 3, player_mod: 4 };
     const ta = tierOrder[a.tier] || 1;
@@ -1010,14 +1143,11 @@
     return ida === idb ? 0 : (ida > idb ? 1 : -1);
   }
 
-  // Chọn khu vực sinh thái mặc định cho chunk (cx, cz) từ seed
   function selectBiomeRegionForChunk(seedStr, cx, cz, registry) {
     const regions = registry.regions || DEFAULT_REGIONS;
-    // Đảm bảo ô khởi đầu (0, 0) luôn là Vùng Trú Ẩn
     if (cx === 0 && cz === 0 && regions.reg_shelter) {
       return regions.reg_shelter;
     }
-    // Đảm bảo trong 3x3 khởi đầu có đủ cả Rừng Hoang và Đồi Quặng để người chơi không bao giờ bị kẹt seed
     if (cx === 1 && cz === 0 && regions.reg_wild_forest) return regions.reg_wild_forest;
     if (cx === -1 && cz === 0 && regions.reg_ore_hills) return regions.reg_ore_hills;
 
@@ -1025,22 +1155,18 @@
     if (avail.length === 0) return DEFAULT_REGIONS.reg_shelter;
 
     const h = coordHashFloat(seedStr, cx, cz, 0, 'biome_pick');
-    // Phân phối có trọng số
     const nonShelter = avail.filter(r => r.id !== 'reg_shelter');
     const pool = nonShelter.length > 0 ? nonShelter : avail;
-    // Sắp xếp pool theo id cố định trước khi chọn bằng hash
     pool.sort((a, b) => (a.id > b.id ? 1 : -1));
     const idx = Math.floor(h * pool.length) % pool.length;
     return pool[idx];
   }
 
-  // Lấy danh sách tất cả các lớp khu vực (candidate layers) tác động lên chunk (cx, cz)
   function getOverlappingRegionsForChunk(seedStr, cx, cz, registry) {
     const regions = registry.regions || DEFAULT_REGIONS;
     const placements = registry.regionPlacements || DEFAULT_REGION_PLACEMENTS;
     const candidates = [];
 
-    // 1. Khu vực nền theo seed
     const baseRegion = selectBiomeRegionForChunk(seedStr, cx, cz, registry);
     if (baseRegion) {
       candidates.push({
@@ -1052,7 +1178,6 @@
       });
     }
 
-    // 2. Mẫu khu vực được seed chọn ngẫu nhiên xác định (seed_template)
     const templateRoll = coordHashFloat(seedStr, cx, cz, 1, 'seed_stamp');
     if ((cx === 0 && cz === 0) || templateRoll < 0.45) {
       const stampRegion = (cx === 0 && cz === 0 && regions.reg_shelter) ? regions.reg_shelter : baseRegion;
@@ -1067,7 +1192,6 @@
       }
     }
 
-    // 3. Các khu vực do Admin đặt cố định hoặc chồng lên tọa độ chunk (cx, cz)
     for (const p of placements) {
       if (p._disabled) continue;
       if (Number(p.cx) === cx && Number(p.cz) === cz && regions[p.regionId]) {
@@ -1084,18 +1208,13 @@
       }
     }
 
-    // Sắp xếp từ ưu tiên thấp đến ưu tiên cao theo compareRegionPriority
-    // Vì tiêu chí so sánh (tier, originZ, regionId) là toàn phần, kết quả hoàn toàn bất biến với thứ tự nạp!
     candidates.sort(compareRegionPriority);
     return candidates;
   }
 
-  // Giải quyết chồng lấn giữa các mẫu khu vực (dùng cho cả Engine tạo chunk và Trình xem trước chồng khu vực ở trang Admin)
-  // Mỗi mẫu có: { regionId, tier, originZ, offsetX, offsetY, offsetZ, voxels: { "lx,ly,lz": blockId | "__VOID__" } }
   function resolveRegionOverlapPreview(layers) {
-    // Sắp xếp bản sao theo đúng quy tắc ưu tiên bất biến
     const sorted = [...layers].sort(compareRegionPriority);
-    const resolvedCells = {}; // "x,y,z" -> { blockId, winningRegionId, winningOriginZ, winningTier, history: [] }
+    const resolvedCells = {};
 
     for (const layer of sorted) {
       const ox = Number(layer.offsetX) || 0;
@@ -1104,7 +1223,6 @@
       const voxels = layer.voxels || (layer.region && layer.region.voxels) || {};
 
       for (const [localCoord, val] of Object.entries(voxels)) {
-        // Nếu val === undefined hoặc null: "không đặt gì tại vị trí này" -> bỏ qua, không ghi đè tầng dưới
         if (val === undefined || val === null || val === '') continue;
 
         const parts = localCoord.split(',').map(Number);
@@ -1120,10 +1238,9 @@
           regionId: layer.regionId,
           originZ: layer.originZ,
           tier: layer.tier || 'seed_template',
-          action: val === VOID_CELL ? 'VOID (Cố ý xóa khối)' : `Đặt ${val}`
+          action: val === VOID_CELL ? 'VOID (Cố ý xóa khối / Khối không khí)' : `Đặt ${val}`
         });
 
-        // Nếu val === VOID_CELL: "cố ý xóa khối ở vị trí này" -> đặt blockId = null để đục lỗ/cửa
         resolvedCells[key] = {
           x: gx,
           y: gy,
@@ -1149,12 +1266,151 @@
   }
 
   // ==========================================================================
-  // 7. SINH ĐỊA HÌNH CHUNK TỪ SEED + ÁP DỤNG THAY ĐỔI ĐÃ LƯU
+  // 7. QUY TẮC SCATTER THEO DẢI Y & ĐẶT CÔNG TRÌNH BIẾN THỂ (STRUCTURES)
   // ==========================================================================
-  // Tạo dữ liệu khối cho 1 chunk (cx, cz) hoàn toàn độc lập thứ tự tải.
-  // Trả về:
-  // - blocks: Map "wx,wy,wz" -> { blockId, naturalResource: boolean, sourceRegionId, originZ }
-  // - dominantRegion: thông tin khu vực ưu tiên cao nhất tại chunk
+  // Rải đúng `rule.count` khối `rule.blockId` trong dải Y từ `yMin` đến `yMax`
+  // bằng thuật toán xáo trộn Fisher-Yates dùng PRNG theo (seed + cx + cz + ruleId).
+  // Đảm bảo khi tải lại map đúng seed đó vẫn ra chính xác số lượng đó và đúng từng tọa độ!
+  function generateDeterministicScatterPositions(seedStr, cx, cz, regionId, ruleIndex, rule, maxRegionH = MAX_HEIGHT) {
+    const yMin = Math.max(1, Math.min(maxRegionH - 1, Math.floor(Number(rule.yMin) || 1)));
+    const yMax = Math.max(yMin, Math.min(maxRegionH - 1, Math.floor(Number(rule.yMax) || yMin)));
+    const count = Math.max(0, Math.floor(Number(rule.count) || 0));
+    if (count === 0 || !rule.blockId) return [];
+
+    const candidates = [];
+    for (let y = yMin; y <= yMax; y++) {
+      for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+        for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+          candidates.push([lx, y, lz]);
+        }
+      }
+    }
+
+    const take = Math.min(count, candidates.length);
+    const rng = createSeededRNG(seedStr, `scatter|${cx}|${cz}|${regionId}|${rule.id || ruleIndex}|${rule.blockId}|${yMin}-${yMax}`);
+
+    // Partial Fisher-Yates shuffle cho đúng `take` phần tử đầu tiên
+    for (let i = 0; i < take; i++) {
+      const j = i + Math.floor(rng() * (candidates.length - i));
+      const tmp = candidates[i];
+      candidates[i] = candidates[j];
+      candidates[j] = tmp;
+    }
+
+    return candidates.slice(0, take).map(([lx, ly, lz]) => ({
+      lx,
+      ly,
+      lz,
+      blockId: rule.blockId
+    }));
+  }
+
+  // Áp dụng Công Trình Biến Thể (Structure Variant: Cây cổ thụ, Nhà trú ẩn, Tháp canh...) lên khu vực:
+  // - Công trình có thể làm khối không khí (VOID_CELL) đè xóa khối của khu vực mà nó được spawn ra.
+  // - Công trình có thể đặt block dưới chân nó (foundationBlockId) đè thẳng lên lớp đất/đá mặt đất của khu vực bên dưới!
+  function applyStructureVariantsToChunk(seedStr, cx, cz, biome, dominantOriginZ, surfaceHeights, blocks, registry) {
+    const variants = Array.isArray(biome.structureVariants) ? biome.structureVariants : [];
+    const structuresCatalog = (registry && registry.structures) || DEFAULT_STRUCTURES;
+    const wxStart = cx * CHUNK_SIZE;
+    const wzStart = cz * CHUNK_SIZE;
+    const maxRegH = Math.min(MAX_HEIGHT, Number(biome.maxHeight) || MAX_HEIGHT);
+
+    for (let vIdx = 0; vIdx < variants.length; vIdx++) {
+      const sv = variants[vIdx];
+      if (!sv || !sv.structureId) continue;
+      const structDef = structuresCatalog[sv.structureId];
+      if (!structDef || !structDef.voxels) continue;
+
+      const countPerChunk = Math.max(1, Math.min(4, Math.floor(Number(sv.countPerChunk) || 1)));
+      const chance = sv.spawnChance !== undefined ? Number(sv.spawnChance) : 1.0;
+
+      for (let inst = 0; inst < countPerChunk; inst++) {
+        const rng = createSeededRNG(seedStr, `struct|${cx}|${cz}|${biome.id}|${sv.id || vIdx}|${inst}`);
+        if (rng() > chance) continue;
+
+        const sw = Math.max(1, Number(structDef.width) || 3);
+        const sd = Math.max(1, Number(structDef.depth) || 3);
+        const maxAnchorX = Math.max(0, CHUNK_SIZE - sw);
+        const maxAnchorZ = Math.max(0, CHUNK_SIZE - sd);
+
+        const baseLx = (sv.fixedLocalX !== undefined && inst === 0)
+          ? Math.max(0, Math.min(maxAnchorX, Number(sv.fixedLocalX)))
+          : Math.floor(rng() * (maxAnchorX + 1));
+        const baseLz = (sv.fixedLocalZ !== undefined && inst === 0)
+          ? Math.max(0, Math.min(maxAnchorZ, Number(sv.fixedLocalZ)))
+          : Math.floor(rng() * (maxAnchorZ + 1));
+
+        const anchorSurfY = surfaceHeights[`${baseLx},${baseLz}`] || 2;
+        const foundationBlk = sv.overrideFoundationBlockId !== undefined
+          ? sv.overrideFoundationBlockId
+          : structDef.foundationBlockId;
+
+        // 1. Đè block dưới chân công trình (foundationBlockId) lên khu vực tại toàn bộ chân đế (footprint) của công trình
+        if (foundationBlk) {
+          for (let dx = 0; dx < sw; dx++) {
+            for (let dz = 0; dz < sd; dz++) {
+              const lx = baseLx + dx;
+              const lz = baseLz + dz;
+              if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) continue;
+              const wx = wxStart + lx;
+              const wz = wzStart + lz;
+              const localSurfY = surfaceHeights[`${lx},${lz}`] || anchorSurfY;
+              const minY = Math.min(localSurfY, anchorSurfY);
+              const maxY = Math.max(localSurfY, anchorSurfY);
+              for (let fy = Math.max(1, minY); fy <= Math.min(maxRegH - 1, maxY); fy++) {
+                const fKey = `${wx},${fy},${wz}`;
+                if (foundationBlk === VOID_CELL) {
+                  blocks.delete(fKey);
+                } else {
+                  blocks.set(fKey, {
+                    blockId: foundationBlk,
+                    naturalResource: true,
+                    sourceRegionId: biome.id,
+                    sourceStructureId: structDef.id,
+                    originZ: dominantOriginZ
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        // 2. Đặt các khối và khối không khí (VOID_CELL) của công trình đè lên khu vực
+        for (const [relCoord, val] of Object.entries(structDef.voxels)) {
+          if (val === undefined || val === null || val === '') continue;
+          const [rx, ry, rz] = relCoord.split(',').map(Number);
+          if ([rx, ry, rz].some(Number.isNaN)) continue;
+
+          const lx = baseLx + rx;
+          const lz = baseLz + rz;
+          const wy = anchorSurfY + 1 + ry;
+          if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) continue;
+          if (wy <= 0 || wy >= maxRegH) continue;
+
+          const wx = wxStart + lx;
+          const wz = wzStart + lz;
+          const wKey = `${wx},${wy},${wz}`;
+
+          if (val === VOID_CELL) {
+            // Khối không khí của công trình đè xóa mọi khối cây/đá/địa hình của khu vực tại vị trí này!
+            blocks.delete(wKey);
+          } else {
+            blocks.set(wKey, {
+              blockId: val,
+              naturalResource: true,
+              sourceRegionId: biome.id,
+              sourceStructureId: structDef.id,
+              originZ: dominantOriginZ
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // ==========================================================================
+  // 8. SINH ĐỊA HÌNH CHUNK TỪ SEED + ÁP DỤNG SCATTER, STRUCTURES & THAY ĐỔI ĐÃ LƯU
+  // ==========================================================================
   function generateChunkData(seedStr, cx, cz, registry, worldSave = null) {
     const layers = getOverlappingRegionsForChunk(seedStr, cx, cz, registry);
     const dominantLayer = layers[layers.length - 1] || {
@@ -1164,9 +1420,10 @@
       tier: 'base_terrain'
     };
     const biome = dominantLayer.region || DEFAULT_REGIONS.reg_shelter;
+    const maxRegH = Math.min(MAX_HEIGHT, Math.max(4, Number(biome.maxHeight) || MAX_HEIGHT));
 
     const blocks = new Map();
-    const surfaceHeights = {}; // "lx,lz" -> wy
+    const surfaceHeights = {};
     const wxStart = cx * CHUNK_SIZE;
     const wzStart = cz * CHUNK_SIZE;
 
@@ -1182,14 +1439,12 @@
         const n = smoothNoise2D(seedStr, wx, wz, 10);
         const baseElev = Number(biome.baseElevation) || 2;
         const hillAmp = biome.biomeType === 'ore_hills' ? 3 : 2;
-        // Khu vực trung tâm vùng trú ẩn (0,0) làm phẳng để dễ xây dựng và đặt mẫu khu vực
-        let surfY = Math.max(1, Math.min(MAX_HEIGHT - 6, Math.floor(baseElev + n * hillAmp)));
+        let surfY = Math.max(1, Math.min(maxRegH - 6, Math.floor(baseElev + n * hillAmp)));
         if (cx === 0 && cz === 0 && lx >= 1 && lx <= 6 && lz >= 1 && lz <= 6) {
           surfY = 2;
         }
         surfaceHeights[`${lx},${lz}`] = surfY;
 
-        // Đá nền đáy y = 0
         blocks.set(`${wx},0,${wz}`, {
           blockId: 'blk_bedrock',
           naturalResource: false,
@@ -1214,8 +1469,7 @@
       }
     }
 
-    // Bước 2: Đặt tài nguyên tự nhiên trên mặt đất (Cây, Đá, Quặng lộ thiên)
-    // Đảm bảo Vùng Trú Ẩn khởi đầu (0,0) luôn có tài nguyên thiết yếu (gỗ, đá, than) bất kể seed!
+    // Bước 2: Đặt tài nguyên tự nhiên trên mặt đất (Đảm bảo vùng khởi đầu luôn đủ gỗ, đá, quặng)
     if (cx === 0 && cz === 0 && biome.guaranteedStarterResources) {
       const starterNodes = [
         { lx: 1, lz: 6, type: 'tree' },
@@ -1239,10 +1493,8 @@
       }
     }
 
-    // Phân bố cây, đá, quặng trên mặt đất theo seed cho toàn chunk
     for (let lx = 1; lx < CHUNK_SIZE - 1; lx++) {
       for (let lz = 1; lz < CHUNK_SIZE - 1; lz++) {
-        // Tránh đè lên khu nhà trú ẩn ở giữa chunk (0,0)
         if (cx === 0 && cz === 0 && lx >= 2 && lx <= 5 && lz >= 2 && lz <= 5) continue;
         if (cx === 0 && cz === 0 && ((lx === 1 && lz === 6) || (lx === 6 && lz === 1) || (lx === 6 && lz === 6) || (lx === 1 && lz === 5))) continue;
 
@@ -1287,7 +1539,34 @@
       }
     }
 
-    // Bước 3: Áp dụng các mẫu khu vực chồng lấn (Tầng 2 seed_template & Tầng 3 admin_fixed) theo đúng thứ tự originZ và regionId
+    // Bước 2.5: Áp dụng Quy Tắc Scatter Theo Dải Y (từ yMin đến yMax xuất hiện đúng số lượng block theo seed)
+    if (Array.isArray(biome.scatterRules)) {
+      for (let rIdx = 0; rIdx < biome.scatterRules.length; rIdx++) {
+        const rule = biome.scatterRules[rIdx];
+        if (!rule || !rule.blockId) continue;
+        const placements = generateDeterministicScatterPositions(seedStr, cx, cz, biome.id, rIdx, rule, maxRegH);
+        for (const p of placements) {
+          const wx = wxStart + p.lx;
+          const wy = p.ly;
+          const wz = wzStart + p.lz;
+          if (wy <= 0 || wy >= maxRegH) continue;
+          const wKey = `${wx},${wy},${wz}`;
+          if (p.blockId === VOID_CELL) {
+            blocks.delete(wKey);
+          } else {
+            blocks.set(wKey, {
+              blockId: p.blockId,
+              naturalResource: true,
+              sourceRegionId: biome.id,
+              scatterRuleId: rule.id || `rule_${rIdx}`,
+              originZ: dominantLayer.originZ
+            });
+          }
+        }
+      }
+    }
+
+    // Bước 3: Áp dụng các mẫu khu vực chồng lấn (Tầng 2 seed_template & Tầng 3 admin_fixed) theo originZ
     const templateLayers = layers.filter(l => l.tier !== 'base_terrain').map(l => ({
       regionId: l.regionId,
       tier: l.tier,
@@ -1304,11 +1583,10 @@
       const wx = wxStart + cell.x;
       const wy = cell.y;
       const wz = wzStart + cell.z;
-      if (wy <= 0 || wy >= MAX_HEIGHT) continue;
+      if (wy <= 0 || wy >= maxRegH) continue;
       const wKey = `${wx},${wy},${wz}`;
 
       if (cell.isVoidCarved || cell.blockId === null) {
-        // Cố ý xóa khối ở vị trí này (tạo cửa / lối đi)
         blocks.delete(wKey);
       } else {
         blocks.set(wKey, {
@@ -1320,6 +1598,9 @@
       }
     }
 
+    // Bước 3.5: Áp dụng Công Trình Biến Thể (Structures: Cây, Nhà...) đè khối không khí (VOID) và block dưới chân lên khu vực
+    applyStructureVariantsToChunk(seedStr, cx, cz, biome, dominantLayer.originZ, surfaceHeights, blocks, registry);
+
     // Bước 4 (Ưu tiên cao nhất - Tầng 4): Thay đổi đã lưu của người chơi (playerMods & harvestedResources)
     for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
@@ -1327,7 +1608,6 @@
         const wz = wzStart + lz;
         for (let wy = 1; wy < MAX_HEIGHT; wy++) {
           const wKey = `${wx},${wy},${wz}`;
-          // Nếu tài nguyên tự nhiên đã bị khai thác trong quá khứ -> xóa khối tự nhiên
           if (harvestedMap[wKey] && (!playerMods[wKey])) {
             blocks.delete(wKey);
           }
@@ -1336,7 +1616,6 @@
             if (modVal === null || modVal === VOID_CELL) {
               blocks.delete(wKey);
             } else {
-              // Khối do người chơi tự đặt: naturalResource = false để khi phá lại KHÔNG nhận XP!
               blocks.set(wKey, {
                 blockId: modVal,
                 naturalResource: false,
@@ -1362,7 +1641,6 @@
   }
 
   function placeNaturalTree(blocksMap, wx, baseWy, wz, regionId, originZ) {
-    // Thân gỗ cao 3 khối
     for (let h = 0; h < 3; h++) {
       blocksMap.set(`${wx},${baseWy + h},${wz}`, {
         blockId: 'blk_wood',
@@ -1371,7 +1649,6 @@
         originZ
       });
     }
-    // Tán lá
     const leafCoords = [
       [0, 3, 0],
       [-1, 2, 0], [1, 2, 0], [0, 2, -1], [0, 2, 1],
@@ -1391,14 +1668,44 @@
   }
 
   // ==========================================================================
-  // 8. CÔNG THỨC XP, CẤP ĐỘ VÀ ĐÊM ZOMBIE CÓ GIỚI HẠN TRÊN
+  // 9. CÔNG THỨC THỜI GIAN ĐẬP KHỐI THEO ĐỘ CỨNG & 4 MỨC ĐỘ VỠ
+  // ==========================================================================
+  // Tính tổng thời gian cần giữ để đập vỡ 1 khối dựa vào độ cứng của khối và công cụ đang cầm:
+  // Khối cơ bản (hardness=1) đập khoảng 0.5s. Độ cứng cao hơn sẽ cộng thêm thời gian; công cụ xịn giảm thời gian nhưng tối thiểu 0.45s.
+  function getRequiredBreakDurationSec(blockDef, toolItemDef = null, rules = DEFAULT_SPAWN_RULES) {
+    if (!blockDef || blockDef.breakable === false) return Infinity;
+    const hardness = Math.max(1, Number(blockDef.hardness) || 1);
+    const baseSec = Number(rules.baseBreakTimeSec) || 0.5;
+    const perHardnessSec = Number(rules.hardnessBreakFactorSec) || 0.25;
+    const rawTime = baseSec + (hardness - 1) * perHardnessSec;
+    const miningPower = (toolItemDef && Number(toolItemDef.miningPower)) ? Number(toolItemDef.miningPower) : 1;
+    const speedFactor = 1 + Math.max(0, miningPower - 1) * 0.22;
+    return Number(Math.max(0.45, rawTime / speedFactor).toFixed(2));
+  }
+
+  // Chia tiến độ phá block (progressRatio = elapsed / requiredDuration) thành 4 mức độ vỡ:
+  // - Mức 0 (< 25%): không phủ texture vết nứt nào hết
+  // - Mức 1 (25% .. <50%): phủ texture vết nứt nhỏ lên 4 bề mặt
+  // - Mức 2 (50% .. <75%): phủ texture vết nứt vừa lên 4 bề mặt
+  // - Mức 3 (75% .. <100%): phủ texture vết nứt lớn lên 4 bề mặt
+  // - Mức 4 (>= 100%): phát âm thanh vỡ block và hoàn tất đập block
+  function getBlockCrackStage(progressRatio) {
+    const r = Number(progressRatio) || 0;
+    if (r >= 1.0) return 4;
+    if (r >= 0.75) return 3;
+    if (r >= 0.50) return 2;
+    if (r >= 0.25) return 1;
+    return 0;
+  }
+
+  // ==========================================================================
+  // 10. CÔNG THỨC XP, CẤP ĐỘ VÀ ĐÊM ZOMBIE CÓ GIỚI HẠN TRÊN
   // ==========================================================================
   function getXpThresholdForLevel(level, rules = DEFAULT_SPAWN_RULES) {
     const L = Math.max(1, Math.floor(Number(level) || 1));
     return (Number(rules.xpBaseThreshold) || 40) + (L - 1) * (Number(rules.xpThresholdGrowth) || 30);
   }
 
-  // Cộng XP cho người chơi và tự động mở rộng cấp + thông báo map mới
   function grantPlayerXp(worldSave, amount, reason = '', rules = DEFAULT_SPAWN_RULES) {
     const gain = Math.max(0, Math.floor(Number(amount) || 0));
     if (gain <= 0) return { leveledUp: false, xpGained: 0, expansions: [] };
@@ -1427,7 +1734,6 @@
     };
   }
 
-  // Tính thông số đợt Zombie theo số đêm đã sống sót (có giới hạn trên rõ ràng)
   function getZombieNightWaveStats(nightsSurvived, rules = DEFAULT_SPAWN_RULES, biomeHazardMult = 1.0) {
     const n = Math.max(0, Math.floor(Number(nightsSurvived) || 0));
     const rawMax = (Number(rules.baseMaxZombies) || 4) + n * (Number(rules.zombiesPerNightAdd) || 2);
@@ -1452,11 +1758,8 @@
   }
 
   // ==========================================================================
-  // 9. QUẢN LÝ BẢN LƯU THẾ GIỚI (DELTA WORLD SAVE & JSON IMPORT/EXPORT)
+  // 11. QUẢN LÝ BẢN LƯU THẾ GIỚI (DELTA WORLD SAVE & JSON IMPORT/EXPORT)
   // ==========================================================================
-  // Không lưu toàn bộ địa hình hoặc toàn bộ khu vực đã mở khóa!
-  // Chỉ lưu: seed, mapAlgoVersion, cấp/XP, trạng thái người chơi, số đêm,
-  // playerMods (khối người chơi thêm/xóa), harvestedResources (tài nguyên tự nhiên đã khai thác để không nhận XP lặp).
   function createNewWorldSave({ name, seed } = {}) {
     const cleanSeed = (seed && String(seed).trim()) ? String(seed).trim() : ('SEED-' + Math.floor(Date.now() % 1000000));
     const id = 'w_' + Date.now() + '_' + (xmur3(cleanSeed)() % 10000);
@@ -1468,7 +1771,7 @@
       seed: cleanSeed,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      timeOfDaySec: 12,      // Bắt đầu vào buổi sáng
+      timeOfDaySec: 12,
       isNight: false,
       nightsSurvived: 0,
       currentDayCount: 1,
@@ -1477,7 +1780,7 @@
         xp: 0,
         health: 100,
         maxHealth: 100,
-        pos: [3.5, 5.0, 1.5], // Trong vùng trú ẩn (0,0)
+        pos: [3.5, 6.0, 0.8],
         yaw: 0,
         pitch: -0.25,
         selectedSlot: 0,
@@ -1488,9 +1791,7 @@
           blocksPlaced: 0
         }
       },
-      // Chỉ lưu tọa độ khối thay đổi: "wx,wy,wz" -> blockId (hoặc null nếu xóa)
       playerMods: {},
-      // Lưu đánh dấu tài nguyên tự nhiên đã nhận XP khai thác: "wx,wy,wz" -> 1
       harvestedResources: {}
     };
   }
@@ -1521,7 +1822,6 @@
     const res = safeLocalStorageSet(key, serialized);
     if (!res.ok) return res;
 
-    // Cập nhật danh mục tóm tắt
     const summaries = listWorldSummaries().filter(w => w.id !== worldSave.id);
     summaries.unshift({
       id: worldSave.id,
@@ -1546,8 +1846,7 @@
     const raw = safeLocalStorageGet(STORAGE_KEYS.WORLD_PREFIX + worldId);
     if (!raw) return null;
     try {
-      const parsed = JSON.parse(raw);
-      return parsed;
+      return JSON.parse(raw);
     } catch (e) {
       return null;
     }
@@ -1572,7 +1871,6 @@
     return safeLocalStorageGet(STORAGE_KEYS.ACTIVE_WORLD_ID);
   }
 
-  // Khai thác khối tại (wx, wy, wz): kiểm tra xem có phải tài nguyên tự nhiên chưa khai thác không
   function recordBlockHarvest(worldSave, chunkBlocksMap, wx, wy, wz, registry) {
     const key = `${wx},${wy},${wz}`;
     const cell = chunkBlocksMap.get(key);
@@ -1587,12 +1885,10 @@
     const isPlayerPlaced = Boolean(cell.playerPlaced);
     const isNatural = Boolean(cell.naturalResource) && !isPlayerPlaced && !wasAlreadyHarvested;
 
-    // Ghi nhận xóa khối vào playerMods
     worldSave.playerMods[key] = null;
     chunkBlocksMap.delete(key);
     worldSave.player.stats.blocksMined = (worldSave.player.stats.blocksMined || 0) + 1;
 
-    // Thêm vật phẩm rơi vào túi đồ
     if (blockDef.dropItem) {
       addItemToInventory(worldSave.player.inventory, blockDef.dropItem, 1);
     }
@@ -1613,7 +1909,6 @@
     };
   }
 
-  // Đặt khối tại (wx, wy, wz): đánh dấu playerPlaced = true để khi tự phá không nhận XP
   function recordBlockPlacement(worldSave, chunkBlocksMap, wx, wy, wz, blockId) {
     const key = `${wx},${wy},${wz}`;
     if (chunkBlocksMap.has(key)) {
@@ -1650,7 +1945,6 @@
     return true;
   }
 
-  // Xuất / Nhập JSON toàn bộ hoặc từng thế giới kèm kiểm tra version
   function exportBundleJSON(worldId = null) {
     const adminDelta = loadAdminDelta();
     const worlds = [];
@@ -1687,7 +1981,9 @@
     if (!parsed || typeof parsed !== 'object') {
       return { ok: false, error: 'Dữ liệu JSON trống hoặc không hợp lệ.' };
     }
-    // Hỗ trợ nhập cả gói bundle hoặc 1 file world đơn lẻ
+    if (parsed.exportType === 'VZ3D_FULL_MERGED_DEFAULTS_FOR_CODE_UPGRADE') {
+      return importAdminFullOrDeltaJSON(jsonStr);
+    }
     if (parsed.bundleType === 'VZ3D_SAVE_BUNDLE') {
       if (parsed.adminDelta) {
         const admRes = saveAdminDelta(parsed.adminDelta);
@@ -1709,7 +2005,7 @@
       if (!wRes.ok) return wRes;
       return { ok: true, importedWorlds: 1, version: parsed.version || DATA_VERSION };
     }
-    return { ok: false, error: 'Không nhận diện được cấu trúc JSON (cần VZ3D_SAVE_BUNDLE hoặc World Save hợp lệ).' };
+    return { ok: false, error: 'Không nhận diện được cấu trúc JSON.' };
   }
 
   function estimateLocalStorageUsage() {
@@ -1728,7 +2024,6 @@
     return totalBytes;
   }
 
-  // Xuất API ra global
   global.VZCore = {
     DATA_VERSION,
     MAP_ALGO_VERSION,
@@ -1739,6 +2034,7 @@
     DEFAULT_W0,
     DEFAULT_H0,
     DEFAULT_BLOCKS,
+    DEFAULT_STRUCTURES,
     DEFAULT_REGIONS,
     DEFAULT_REGION_PLACEMENTS,
     DEFAULT_RIGS,
@@ -1758,6 +2054,8 @@
     getEffectiveRegistry,
     saveAdminEntityOverride,
     setAdminEntityDisabled,
+    exportAdminFullCatalogJSON,
+    importAdminFullOrDeltaJSON,
     validateRigDefinition,
     getMapDimensionsForLevel,
     isChunkUnlocked,
@@ -1767,7 +2065,11 @@
     selectBiomeRegionForChunk,
     getOverlappingRegionsForChunk,
     resolveRegionOverlapPreview,
+    generateDeterministicScatterPositions,
+    applyStructureVariantsToChunk,
     generateChunkData,
+    getRequiredBreakDurationSec,
+    getBlockCrackStage,
     getXpThresholdForLevel,
     grantPlayerXp,
     getZombieNightWaveStats,
