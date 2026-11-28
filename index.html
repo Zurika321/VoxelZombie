@@ -23,7 +23,7 @@
       <div>
         <div class="flex items-center gap-2">
           <h1 class="text-xs sm:text-base font-bold tracking-tight text-white">VOXEL ZOMBIE SURVIVAL 3D</h1>
-          <span id="badgeDataVersion" class="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 border border-slate-700">v1.3.0</span>
+          <span id="badgeDataVersion" class="text-[10px] sm:text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 border border-slate-700">v1.4.0</span>
         </div>
         <p class="text-[11px] text-slate-400 hidden md:block">3 Trang Cùng Origin • Vuốt Nửa Trái Xoay • Nửa Phải Tap Đặt/Đánh & Giữ Đập 4 Mức Vết Nứt</p>
       </div>
@@ -359,18 +359,30 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-2.5 text-xs">
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
             <div>
-              <label class="block text-slate-400 mb-1">Mật độ Cây (0-0.6)</label>
-              <input id="admRegTree" type="number" step="0.02" min="0" max="0.6" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+              <label class="block text-amber-300 font-bold mb-1">Biên Độ Núi (0-18)</label>
+              <input id="admRegMountainAmp" type="number" min="0" max="18" value="6" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-amber-500/50 text-amber-300 font-mono font-bold"/>
             </div>
             <div>
-              <label class="block text-slate-400 mb-1">Mật độ Đá (0-0.6)</label>
-              <input id="admRegRock" type="number" step="0.02" min="0" max="0.6" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+              <label class="block text-emerald-300 font-bold mb-1">Độ Mượt Khu Kế (0-1)</label>
+              <input id="admRegSmooth" type="number" step="0.05" min="0.1" max="0.95" value="0.7" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-emerald-500/50 text-emerald-300 font-mono font-bold"/>
             </div>
             <div>
-              <label class="block text-slate-400 mb-1">Mật độ Quặng (0-0.5)</label>
-              <input id="admRegOre" type="number" step="0.02" min="0" max="0.5" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+              <label class="block text-sky-300 font-bold mb-1">Mực Nước (Water Y)</label>
+              <input id="admRegWaterLevel" type="number" min="0" max="12" value="2" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-sky-500/50 text-sky-300 font-mono font-bold"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Mật độ Cây</label>
+              <input id="admRegTree" type="number" step="0.02" min="0" max="0.6" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Đá Cuội Nhặt</label>
+              <input id="admRegRock" type="number" step="0.02" min="0" max="0.6" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Mật độ Quặng</label>
+              <input id="admRegOre" type="number" step="0.02" min="0" max="0.5" class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white"/>
             </div>
           </div>
 
@@ -478,6 +490,60 @@
               </button>
             </div>
             <div id="admStructVariantsList" class="space-y-1.5 max-h-32 overflow-y-auto custom-scrollbar"></div>
+          </div>
+
+          <!-- TRÌNH QUẢN LÝ BIẾN THỂ ĐA LOẠI (BIẾN THỂ 1: ĐỊNH HÌNH 3 LOẠI CÂY + XOAY GÓC THEO SEED | BIẾN THỂ 2: MẠCH QUẶNG MINECRAFT & HANG ĐỘNG TỪ MẶT ĐẤT XUỐNG / NGANG VÀO) -->
+          <div class="p-3.5 rounded-xl bg-slate-950 border border-emerald-500/50 space-y-2.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="font-bold text-emerald-300">🌲⛏️ Hệ Thống Biến Thể Đa Loại & Xoay Góc Theo Seed (Biến Thể 1 Định Hình & Biến Thể 2 Quặng / Hang Động)</span>
+                <p class="text-[11px] text-slate-400">1 Biến thể chứa nhiều loại con (VD: Cây có 3 loại cây xoay 0°/90°/180°/270° theo Seed; hoặc Mạch Quặng Minecraft; hoặc Hang Động từ mặt đất đi xuống / đi ngang vào núi).</p>
+              </div>
+              <select id="admVariantCatalogSelect" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/50 text-emerald-300 font-bold"></select>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div>
+                <label class="block text-slate-400 mb-0.5">Variant ID</label>
+                <input id="admVarId" type="text" class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-emerald-300 font-mono"/>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-0.5">Tên Biến Thể</label>
+                <input id="admVarName" type="text" class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-white"/>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-0.5">Loại Biến Thể (1 hoặc 2)</label>
+                <select id="admVarCategory" class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-amber-300 font-semibold">
+                  <option value="shaped">Biến Thể 1: Định Hình (Cây 3 loại / Nhà xoay góc)</option>
+                  <option value="ore_vein">Biến Thể 2A: Mạch Quặng Chùm (Kiểu Minecraft)</option>
+                  <option value="cave_carve">Biến Thể 2B: Hang Động (Từ mặt đất xuống / Ngang vào)</option>
+                </select>
+              </div>
+              <div class="flex items-end pb-1">
+                <label class="flex items-center gap-1.5 text-emerald-300 font-semibold cursor-pointer">
+                  <input id="admVarRotateBySeed" type="checkbox" checked class="rounded bg-slate-900 border-slate-700"/>
+                  <span>🔄 Xoay góc 0/90/180/270 theo Seed</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Danh sách các loại con (subTypes) bên trong Biến thể đang chọn -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-slate-300">Danh Sách Các Loại Con Trong Biến Thể Này (JSON SubTypes - Có thể thêm/sửa trực tiếp):</span>
+                <button id="btnSaveVariantCatalogItem" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]">
+                  💾 Lưu Biến Thể Đa Loại Này
+                </button>
+              </div>
+              <textarea id="admVarSubTypesJson" rows="4" class="w-full p-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-[11px] text-emerald-200"></textarea>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800">
+              <span class="text-[11px] text-slate-300">Biến thể đang gắn vào khu vực này: <strong id="lblRegionAttachedVariants" class="text-amber-300 font-mono"></strong></span>
+              <button id="btnToggleAttachVariantToRegion" type="button" class="px-3 py-1 rounded-lg bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 border border-amber-500/50 font-bold">
+                🔗 Gắn / Gỡ Biến Thể Đang Chọn Vào Khu Vực Này
+              </button>
+            </div>
           </div>
 
           <div class="flex flex-wrap gap-2">
@@ -931,7 +997,7 @@
     window.VZ_INITIAL_PAGE = 'main';
 
 // ============================================================================
-// CONTROLLER CHO 3 TRANG: TRANG CHÍNH, TRANG ADMIN & TRANG CHƠI 3D VOXEL (v1.3.0)
+// CONTROLLER CHO 3 TRANG: TRANG CHÍNH, TRANG ADMIN & TRANG CHƠI 3D VOXEL (v1.4.0)
 // ============================================================================
 (function() {
   'use strict';
@@ -1080,7 +1146,7 @@
       warn: 'bg-amber-950/92 border-amber-500/75 text-amber-200',
       error: 'bg-rose-950/95 border-rose-500/85 text-rose-200'
     };
-    el.className = `toast-item pointer-events-auto px-3 py-2 rounded-xl border text-[11px] sm:text-xs font-semibold shadow-xl transition-all ${colorMap[type] || colorMap.info}`;
+    el.className = `toast-item pointer-events-none px-3 py-2 rounded-xl border text-[11px] sm:text-xs font-semibold shadow-xl transition-all ${colorMap[type] || colorMap.info}`;
     el.textContent = message;
     // Thêm vào dưới cùng của hộp góc trái trên để đẩy các thông báo cũ lên trên
     container.appendChild(el);
@@ -1578,14 +1644,19 @@
     AppState.adminScatterRulesDraft = JSON.parse(JSON.stringify(r.scatterRules || []));
     AppState.adminStructureVariantsDraft = JSON.parse(JSON.stringify(r.structureVariants || []));
 
+    AppState.adminAttachedVariantsDraft = JSON.parse(JSON.stringify(r.attachedVariantIds || ['var_trees_3types', 'var_minecraft_ores']));
     document.getElementById('admRegId').value = r.id;
     document.getElementById('admRegName').value = r.name;
     document.getElementById('admRegOriginZ').value = r.originZ ?? 10;
     document.getElementById('admRegMaxHeight').value = Math.min(32, Math.max(4, Number(r.maxHeight) || 32));
-    document.getElementById('admRegElev').value = r.baseElevation ?? 2;
-    document.getElementById('admRegTree').value = r.treeDensity ?? 0.1;
-    document.getElementById('admRegRock').value = r.rockDensity ?? 0.1;
+    document.getElementById('admRegElev').value = r.baseElevation ?? 3;
+    document.getElementById('admRegMountainAmp').value = r.mountainHeightAmp ?? 6;
+    document.getElementById('admRegSmooth').value = r.heightSmoothFactor ?? 0.7;
+    document.getElementById('admRegWaterLevel').value = r.waterLevel ?? 2;
+    document.getElementById('admRegTree').value = r.treeDensity ?? 0.14;
+    document.getElementById('admRegRock').value = r.pebbleDensity ?? r.rockDensity ?? 0.12;
     document.getElementById('admRegOre').value = r.oreDensity ?? 0.05;
+    renderAdminVariantCatalogEditor();
 
     syncAdminVoxelSliceInputs(AppState.adminVoxelSliceY);
     renderAdminVoxelGrid8x8();
@@ -1702,6 +1773,36 @@
         renderAdminStructureVariantsList();
       });
     });
+  }
+
+  function renderAdminVariantCatalogEditor() {
+    const reg = AppState.registry;
+    const varSel = document.getElementById('admVariantCatalogSelect');
+    const lblAttached = document.getElementById('lblRegionAttachedVariants');
+    if (!varSel) return;
+
+    const varList = Object.values(reg.variants || VZ.DEFAULT_VARIANTS);
+    if (!AppState.adminSelectedVariantId && varList[0]) {
+      AppState.adminSelectedVariantId = varList[0].id;
+    }
+    varSel.innerHTML = varList
+      .map(v => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.name)} (${escapeHtml(v.id)})</option>`)
+      .join('');
+    varSel.value = AppState.adminSelectedVariantId;
+
+    const curVar = (reg.variants && reg.variants[AppState.adminSelectedVariantId]) || VZ.DEFAULT_VARIANTS[AppState.adminSelectedVariantId] || varList[0];
+    if (curVar) {
+      document.getElementById('admVarId').value = curVar.id;
+      document.getElementById('admVarName').value = curVar.name;
+      const catVal = curVar.category === 'shaped' ? 'shaped' : (curVar.subMode || 'ore_vein');
+      document.getElementById('admVarCategory').value = catVal;
+      document.getElementById('admVarRotateBySeed').checked = curVar.rotateBySeed !== false;
+      document.getElementById('admVarSubTypesJson').value = JSON.stringify(curVar.subTypes || [], null, 2);
+    }
+
+    if (lblAttached) {
+      lblAttached.textContent = (AppState.adminAttachedVariantsDraft || []).join(', ') || 'Chưa gắn';
+    }
   }
 
   function renderAdminVoxelGrid8x8() {
@@ -2306,7 +2407,7 @@
       const iz = Math.floor(wz);
       for (let y = VZ.MAX_HEIGHT; y >= 0; y--) {
         const b = allBlocks.get(`${ix},${y},${iz}`);
-        if (b) return y + 1;
+        if (b && b.blockId !== 'blk_water') return y + 1;
       }
       return 2;
     }
@@ -2479,7 +2580,12 @@
         const tex = new THREE.CanvasTexture(c);
         tex.magFilter = THREE.NearestFilter;
         tex.minFilter = THREE.NearestFilter;
-        return new THREE.MeshLambertMaterial({ map: tex });
+        const isWater = blockId === 'blk_water' || texId === 'tex_water';
+        return new THREE.MeshLambertMaterial({
+          map: tex,
+          transparent: isWater,
+          opacity: isWater ? 0.74 : 1.0
+        });
       }
 
       const f = (blk && blk.faces) || {
@@ -2497,14 +2603,18 @@
       return mats;
     }
 
+    function isOpaqueBlockAt(wx, wy, wz) {
+      const c = allBlocks.get(`${wx},${wy},${wz}`);
+      return Boolean(c && c.blockId !== 'blk_water');
+    }
     function isBlockHiddenByNeighbors(wx, wy, wz) {
       return (
-        allBlocks.has(`${wx + 1},${wy},${wz}`) &&
-        allBlocks.has(`${wx - 1},${wy},${wz}`) &&
-        allBlocks.has(`${wx},${wy + 1},${wz}`) &&
-        allBlocks.has(`${wx},${wy - 1},${wz}`) &&
-        allBlocks.has(`${wx},${wy},${wz + 1}`) &&
-        allBlocks.has(`${wx},${wy},${wz - 1}`)
+        isOpaqueBlockAt(wx + 1, wy, wz) &&
+        isOpaqueBlockAt(wx - 1, wy, wz) &&
+        isOpaqueBlockAt(wx, wy + 1, wz) &&
+        isOpaqueBlockAt(wx, wy - 1, wz) &&
+        isOpaqueBlockAt(wx, wy, wz + 1) &&
+        isOpaqueBlockAt(wx, wy, wz - 1)
       );
     }
 
@@ -2853,7 +2963,7 @@
         const bz = Math.floor(rz);
 
         const key = `${bx},${by},${bz}`;
-        if (allBlocks.has(key)) {
+        if (allBlocks.has(key) && allBlocks.get(key).blockId !== 'blk_water') {
           if (highlightBox) {
             highlightBox.visible = true;
             highlightBox.position.set(bx + 0.5, by + 0.5, bz + 0.5);
@@ -3048,14 +3158,27 @@
       const { wx, wy, wz, block } = target;
       const key = `${wx},${wy},${wz}`;
       const blockDef = reg.blocks[block.blockId] || VZ.DEFAULT_BLOCKS[block.blockId];
-      if (!blockDef || blockDef.breakable === false) {
+      const p = world.player;
+      const slot = p.inventory[p.selectedSlot];
+      const toolDef = slot ? reg.items[slot.itemId] : null;
+
+      if (!block.playerPlaced) {
+        const harvestCheck = VZ.canHarvestBlockWithTool(blockDef, toolDef);
+        if (!harvestCheck.allowed) {
+          if (miningState.targetKey !== key) {
+            miningState.targetKey = key;
+            showToast('🚫 ' + harvestCheck.reason, 'warn');
+          }
+          if (crackOverlayMesh) crackOverlayMesh.visible = false;
+          const wrap = document.getElementById('hudMiningProgressWrap');
+          if (wrap) wrap.classList.add('hidden');
+          return;
+        }
+      } else if (!blockDef || blockDef.breakable === false) {
         if (crackOverlayMesh) crackOverlayMesh.visible = false;
         return;
       }
 
-      const p = world.player;
-      const slot = p.inventory[p.selectedSlot];
-      const toolDef = slot ? reg.items[slot.itemId] : null;
       const reqSec = VZ.getRequiredBreakDurationSec(blockDef, toolDef, reg.spawnRules);
 
       if (miningState.targetKey !== key) {
@@ -3144,7 +3267,8 @@
 
     function isSolidAt(wx, wy, wz) {
       const key = `${Math.floor(wx)},${Math.floor(wy)},${Math.floor(wz)}`;
-      return allBlocks.has(key);
+      const cell = allBlocks.get(key);
+      return Boolean(cell && cell.blockId !== 'blk_water');
     }
 
     function updatePlayerPhysicsAndTime(dt) {
@@ -3307,8 +3431,18 @@
         promptEl.textContent = `🎯 ${e.name} [${e.Humanoid.health}/${e.Humanoid.maxHealth} HP] — Chạm (Tap) Nửa Phải để Tấn Công!`;
       } else if (currentTarget.type === 'block') {
         const bDef = reg.blocks[currentTarget.block.blockId];
-        const reqSec = VZ.getRequiredBreakDurationSec(bDef, null, reg.spawnRules);
-        promptEl.textContent = `🧱 ${bDef ? bDef.name : currentTarget.block.blockId} (Độ cứng ${bDef ? bDef.hardness : 1} • Giữ ${reqSec}s để đập | Tap phải để đặt/đánh)`;
+        const p = AppState.activeWorld.player;
+        const slot = p.inventory[p.selectedSlot];
+        const toolDef = slot ? reg.items[slot.itemId] : null;
+        if (!currentTarget.block.playerPlaced) {
+          const check = VZ.canHarvestBlockWithTool(bDef, toolDef);
+          if (!check.allowed) {
+            promptEl.textContent = `🚫 ${bDef ? bDef.name : ''} — ${bDef && bDef.requiresPickaxe ? 'Cần cầm Cúp Đá để đào Quặng (Chặt cây + nhặt Đá Cuội chế Cúp)' : 'Không thể đào Đất/Đá nền'}`;
+            return;
+          }
+        }
+        const reqSec = VZ.getRequiredBreakDurationSec(bDef, toolDef, reg.spawnRules);
+        promptEl.textContent = `⛏️ ${bDef ? bDef.name : currentTarget.block.blockId} (Giữ nửa phải ${reqSec}s để đập 4 mức nứt | Tap nửa phải để đặt/đánh)`;
       }
     }
 
@@ -3577,85 +3711,157 @@
 
       canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-      canvas.addEventListener('pointerdown', e => {
-        if (AppState.currentPage !== 'play' || !AppState.activeWorld) return;
-        canvas.setPointerCapture(e.pointerId);
-        const rect = canvas.getBoundingClientRect();
-        const relX = e.clientX - rect.left;
-        const isLeftHalf = relX < rect.width * 0.5;
+      // Hỗ trợ đầy đủ cả Pointer Events và Touch Events trên mọi trình duyệt điện thoại (iOS/Android/WebView):
+      // - Nửa màn hình bên trái (x < 50%): CHỈ DÙNG ĐỂ VUỐT XOAY GÓC NHÌN LÊN/XUỐNG/TRÁI/PHẢI (tuyệt đối không kích hoạt đập block).
+      // - Nửa màn hình bên phải (x >= 50%):
+      //   + Nếu giữ yên tại chỗ (không vuốt) -> Đập block (4 mức vết nứt theo độ cứng, >= 0.5s).
+      //   + Nếu chạm nhanh (Tap < 0.32s và không vuốt) -> Đặt block (hoặc Tấn công nếu không cầm vật đặt được / nhắm vào không khí hoặc quái).
+      //   + Nếu lỡ vuốt trên nửa màn hình bên phải (> 10px) -> Hủy đập block ngay và xoay góc nhìn mượt mà để không bị kẹt đập block khi đang muốn quay camera!
+      // Hệ thống xử lý Touch + Mouse chuẩn xác cho cả Điện Thoại (iOS/Android) và Máy Tính:
+      // 1. Nửa màn hình bên trái (x < 50%): CHỈ VUỐT ĐỂ XOAY GÓC NHÌN LÊN/XUỐNG/TRÁI/PHẢI (không bao giờ đập block).
+      // 2. Nửa màn hình bên phải (x >= 50%):
+      //    - Nhấn giữ yên tại chỗ: Đập block (4 mức vết nứt theo độ cứng, >= 0.5s).
+      //    - Chạm nhanh (Tap < 0.35s, không vuốt): Đặt block (hoặc Tấn công nếu không cầm vật đặt được / nhắm vào không khí hoặc quái).
+      // 3. Không gọi e.preventDefault() trên pointerdown hay setPointerCapture để KHÔNG BAO GIỜ chặn sự kiện click của các nút HUD trên màn hình!
+      let miningHoldDelayTimer = null;
+      let usingTouchNative = false;
 
-        // Trên máy tính: Chuột phải (e.button === 2) luôn là hành động Tap đặt/tấn công
-        if (e.pointerType === 'mouse' && e.button === 2) {
+      function clearMiningDelayTimer() {
+        if (miningHoldDelayTimer) {
+          clearTimeout(miningHoldDelayTimer);
+          miningHoldDelayTimer = null;
+        }
+      }
+
+      function onCanvasContactStart(id, clientX, clientY, isTouch, mouseButton) {
+        if (AppState.currentPage !== 'play' || !AppState.activeWorld) return;
+        const rect = canvas.getBoundingClientRect();
+        const width = Math.max(1, rect.width || window.innerWidth);
+        const relX = clientX - rect.left;
+        const isLeftHalf = relX < width * 0.5;
+
+        // Trên máy tính: Chuột phải (mouseButton === 2) là Tap đặt khối / tấn công
+        if (!isTouch && mouseButton === 2) {
           performRightHalfTapAction();
           return;
         }
 
         const side = isLeftHalf ? 'left' : 'right';
-        activePointers.set(e.pointerId, {
+        activePointers.set(id, {
           side,
-          button: e.button,
-          startX: e.clientX,
-          startY: e.clientY,
-          lastX: e.clientX,
-          lastY: e.clientY,
+          isTouch,
+          button: mouseButton || 0,
+          startX: clientX,
+          startY: clientY,
+          lastX: clientX,
+          lastY: clientY,
           downTime: performance.now(),
           moved: false
         });
 
-        // Nếu chạm vào nửa bên phải (hoặc nhấn giữ chuột trái trên PC vào khối) -> Bắt đầu tích lũy tiến độ đập khối
-        if (side === 'right' || (e.pointerType === 'mouse' && e.button === 0)) {
-          startHoldingBreakAction();
+        // CHỈ khi nhấn giữ ở NỬA BÊN PHẢI mới kích hoạt đập block (sau 80ms giữ yên không vuốt)
+        if (side === 'right') {
+          clearMiningDelayTimer();
+          miningHoldDelayTimer = setTimeout(() => {
+            const cur = activePointers.get(id);
+            if (cur && cur.side === 'right' && !cur.moved) {
+              startHoldingBreakAction();
+            }
+          }, 80);
         }
-      });
+      }
 
-      canvas.addEventListener('pointermove', e => {
-        const ptr = activePointers.get(e.pointerId);
+      function onCanvasContactMove(id, clientX, clientY) {
+        const ptr = activePointers.get(id);
         if (!ptr || AppState.currentPage !== 'play' || !AppState.activeWorld) return;
 
-        const dx = e.clientX - ptr.lastX;
-        const dy = e.clientY - ptr.lastY;
-        if (Math.hypot(e.clientX - ptr.startX, e.clientY - ptr.startY) > 8) {
+        const dx = clientX - ptr.lastX;
+        const dy = clientY - ptr.lastY;
+        const totalDist = Math.hypot(clientX - ptr.startX, clientY - ptr.startY);
+        if (totalDist > 8) {
           ptr.moved = true;
         }
-        ptr.lastX = e.clientX;
-        ptr.lastY = e.clientY;
+        ptr.lastX = clientX;
+        ptr.lastY = clientY;
 
-        // Vuốt bên nửa màn hình trái để xoay camera lên/xuống/trái/phải
         if (ptr.side === 'left') {
-          if (ptr.moved) {
-            stopHoldingBreakAction();
-          }
+          // Vuốt nửa màn hình bên trái: xoay góc nhìn mượt mà (Trái/Phải/Lên/Xuống)
           const p = AppState.activeWorld.player;
-          const sens = e.pointerType === 'touch' ? 0.0075 : 0.0055;
+          const sens = ptr.isTouch ? 0.009 : 0.006;
           p.yaw -= dx * sens;
-          p.pitch = Math.max(-1.35, Math.min(1.35, p.pitch - dy * sens));
-        }
-      });
-
-      function handlePointerEnd(e) {
-        const ptr = activePointers.get(e.pointerId);
-        if (!ptr) return;
-        activePointers.delete(e.pointerId);
-
-        const holdDurationSec = (performance.now() - ptr.downTime) / 1000;
-        const wasMining = miningState.active;
-        stopHoldingBreakAction();
-
-        // Nếu là nửa màn hình bên phải:
-        // - Nếu nhấn giữ chưa đủ lâu để phá xong khối (< 0.35s) và không vuốt xa -> Tính là TAP bên nửa phải (Đặt khối hoặc Tấn công nếu không cầm vật đặt được / nhắm vào không khí)
-        if (ptr.side === 'right' && holdDurationSec < 0.35 && !ptr.moved) {
-          performRightHalfTapAction();
-        } else if (ptr.side === 'left' && !ptr.moved && holdDurationSec < 0.25 && e.pointerType === 'mouse') {
-          // Hỗ trợ click nhanh chuột trái trên máy tính khi đang nhắm vào quái hoặc không khí
-          const target = computeAimTarget();
-          if (!target || target.type === 'entity') {
-            performAttackSwing();
+          p.pitch = Math.max(-1.42, Math.min(1.42, p.pitch - dy * sens));
+        } else if (ptr.side === 'right') {
+          // Nếu đang ở nửa bên phải nhưng kéo ngón tay đi xa (> 12px) thì hủy đập block để tránh đập nhầm
+          if (totalDist > 12) {
+            clearMiningDelayTimer();
+            stopHoldingBreakAction();
           }
         }
       }
 
-      canvas.addEventListener('pointerup', handlePointerEnd);
-      canvas.addEventListener('pointercancel', handlePointerEnd);
+      function onCanvasContactEnd(id) {
+        const ptr = activePointers.get(id);
+        if (!ptr) return;
+        activePointers.delete(id);
+
+        clearMiningDelayTimer();
+        const holdDurationSec = (performance.now() - ptr.downTime) / 1000;
+        stopHoldingBreakAction();
+
+        // Tap nhanh ở nửa màn hình bên phải (< 0.35s và không vuốt) -> Đặt khối hoặc Tấn công!
+        if (ptr.side === 'right' && holdDurationSec < 0.35 && !ptr.moved) {
+          performRightHalfTapAction();
+        }
+      }
+
+      // Ưu tiên Touch Events gốc trên điện thoại để hỗ trợ đa điểm (vừa vuốt nửa trái vừa bấm nút/nửa phải)
+      canvas.addEventListener('touchstart', e => {
+        if (e.target !== canvas) return;
+        usingTouchNative = true;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          onCanvasContactStart('t_' + t.identifier, t.clientX, t.clientY, true, 0);
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchmove', e => {
+        if (e.target !== canvas) return;
+        if (e.cancelable) e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          onCanvasContactMove('t_' + t.identifier, t.clientX, t.clientY);
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', e => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          onCanvasContactEnd('t_' + t.identifier);
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchcancel', e => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          onCanvasContactEnd('t_' + t.identifier);
+        }
+      }, { passive: true });
+
+      // Hỗ trợ Chuột (Mouse) trên máy tính
+      canvas.addEventListener('mousedown', e => {
+        if (usingTouchNative || e.target !== canvas) return;
+        onCanvasContactStart('mouse', e.clientX, e.clientY, false, e.button);
+      });
+
+      window.addEventListener('mousemove', e => {
+        if (usingTouchNative) return;
+        onCanvasContactMove('mouse', e.clientX, e.clientY);
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (usingTouchNative) return;
+        onCanvasContactEnd('mouse');
+      });
 
       window.addEventListener('resize', () => {
         if (!renderer || !camera || !canvas.parentElement) return;
@@ -3683,8 +3889,7 @@
       bindHoldBtn('touchBtnRight', 'KeyD');
       bindHoldBtn('touchBtnJump', 'Jump');
 
-      const btnInt = document.getElementById('touchBtnInteract');
-      if (btnInt) btnInt.addEventListener('click', () => toggleCraftingModal());
+      // touchBtnInteract được gắn qua bindFastActionBtn
     }
 
     return {
@@ -3718,33 +3923,67 @@
     return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
   }
 
-  // ==========================================================================
-  // KHỞI TẠO SỰ KIỆN CHO TOÀN BỘ 3 TRANG KHI TẢI XONG
-  // ==========================================================================
-  window.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('navBtnMain').addEventListener('click', () => switchPage('main'));
-    document.getElementById('navBtnAdmin').addEventListener('click', () => switchPage('admin'));
-    document.getElementById('navBtnPlay').addEventListener('click', () => switchPage('play'));
-    document.getElementById('btnOpenAdminFromMain').addEventListener('click', () => switchPage('admin'));
+  // Hàm gắn nút bấm nhạy tức thì trên cả Điện Thoại (touchend/click) và Máy Tính, có chặn nổi bọt xuống Canvas 3D
+  function bindFastActionBtn(btnId, handler) {
+    const el = document.getElementById(btnId);
+    if (!el) return;
+    let lastTriggerTime = 0;
+    const invoke = e => {
+      e.stopPropagation();
+      const now = performance.now();
+      if (now - lastTriggerTime < 180) return; // chống gọi kép giữa touchend và click
+      lastTriggerTime = now;
+      try {
+        handler(e, el);
+      } catch (err) {
+        console.error('Lỗi thực thi nút ' + btnId + ':', err);
+      }
+    };
+    el.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+    el.addEventListener('touchend', e => {
+      if (e.cancelable) e.preventDefault();
+      invoke(e);
+    }, { passive: false });
+    el.addEventListener('click', invoke);
+  }
 
-    document.getElementById('btnAudioToggle').addEventListener('click', e => {
+  // ==========================================================================
+  // KHỞI TẠO SỰ KIỆN CHO TOÀN BỘ 3 TRANG (CHẠY AN TOÀN CẢ KHI DOM ĐÃ SẴN SÀNG)
+  // ==========================================================================
+  let appBooted = false;
+  function bootApplication() {
+    if (appBooted) return;
+    appBooted = true;
+
+    bindFastActionBtn('navBtnMain', () => switchPage('main'));
+    bindFastActionBtn('navBtnAdmin', () => switchPage('admin'));
+    bindFastActionBtn('navBtnPlay', () => switchPage('play'));
+    bindFastActionBtn('btnOpenAdminFromMain', () => switchPage('admin'));
+
+    bindFastActionBtn('btnAudioToggle', (e, el) => {
       AppState.audioEnabled = !AppState.audioEnabled;
-      e.currentTarget.textContent = AppState.audioEnabled ? '🔊 Âm thanh' : '🔇 Tắt tiếng';
+      el.textContent = AppState.audioEnabled ? '🔊 Âm thanh' : '🔇 Tắt tiếng';
     });
 
     // Nút THU NHỎ / MỞ RỘNG 2 bảng HUD trong Trang Chơi 3D
-    document.getElementById('btnToggleLeftHud').addEventListener('click', e => {
+    bindFastActionBtn('btnToggleLeftHud', (e, el) => {
       AppState.hudLeftCollapsed = !AppState.hudLeftCollapsed;
       const body = document.getElementById('hudLeftBody');
-      if (body) body.classList.toggle('hidden', AppState.hudLeftCollapsed);
-      e.currentTarget.textContent = AppState.hudLeftCollapsed ? '+ Mở' : '− Thu nhỏ';
+      if (body) {
+        if (AppState.hudLeftCollapsed) body.classList.add('hidden');
+        else body.classList.remove('hidden');
+      }
+      el.textContent = AppState.hudLeftCollapsed ? '+ Mở' : '− Thu nhỏ';
     });
 
-    document.getElementById('btnToggleRightHud').addEventListener('click', e => {
+    bindFastActionBtn('btnToggleRightHud', (e, el) => {
       AppState.hudRightCollapsed = !AppState.hudRightCollapsed;
       const body = document.getElementById('hudRightBody');
-      if (body) body.classList.toggle('hidden', AppState.hudRightCollapsed);
-      e.currentTarget.textContent = AppState.hudRightCollapsed ? '+ Mở' : '− Thu nhỏ';
+      if (body) {
+        if (AppState.hudRightCollapsed) body.classList.add('hidden');
+        else body.classList.remove('hidden');
+      }
+      el.textContent = AppState.hudRightCollapsed ? '+ Mở' : '− Thu nhỏ';
     });
 
     const sampleSeeds = ['ZOMBIE-2026-SEED', 'SURVIVAL-ORE-99', 'FOREST-NIGHT-42', 'ALPHA-FORTRESS-7'];
@@ -4049,6 +4288,58 @@
       }
     });
 
+    document.getElementById('admVariantCatalogSelect').addEventListener('change', e => {
+      AppState.adminSelectedVariantId = e.target.value;
+      renderAdminVariantCatalogEditor();
+    });
+
+    document.getElementById('btnSaveVariantCatalogItem').addEventListener('click', () => {
+      const id = document.getElementById('admVarId').value.trim() || ('var_custom_' + (Date.now() % 1000));
+      const name = document.getElementById('admVarName').value.trim() || id;
+      const catRaw = document.getElementById('admVarCategory').value;
+      const rotateBySeed = document.getElementById('admVarRotateBySeed').checked;
+      let subTypes = [];
+      try {
+        subTypes = JSON.parse(document.getElementById('admVarSubTypesJson').value || '[]');
+      } catch (err) {
+        showToast('JSON SubTypes không hợp lệ: ' + err.message, 'error');
+        return;
+      }
+      const varObj = {
+        id,
+        name,
+        category: catRaw === 'shaped' ? 'shaped' : 'ore_cave',
+        subMode: catRaw === 'shaped' ? undefined : catRaw,
+        rotateBySeed,
+        instancesPerChunk: 2,
+        spawnChance: 0.9,
+        subTypes
+      };
+      const res = VZ.saveAdminEntityOverride('variants', id, varObj);
+      if (!res.ok) showToast(res.error, 'error');
+      else {
+        AppState.adminSelectedVariantId = id;
+        AppState.registry = VZ.getEffectiveRegistry();
+        renderAdminVariantCatalogEditor();
+        showToast(`Đã lưu Biến Thể Đa Loại "${name}" (${subTypes.length} loại con, xoay góc=${rotateBySeed})!`, 'info');
+      }
+    });
+
+    document.getElementById('btnToggleAttachVariantToRegion').addEventListener('click', () => {
+      const varId = document.getElementById('admVarId').value.trim();
+      if (!varId) return;
+      if (!Array.isArray(AppState.adminAttachedVariantsDraft)) AppState.adminAttachedVariantsDraft = [];
+      const idx = AppState.adminAttachedVariantsDraft.indexOf(varId);
+      if (idx >= 0) {
+        AppState.adminAttachedVariantsDraft.splice(idx, 1);
+        showToast(`Đã gỡ biến thể "${varId}" khỏi danh sách của khu vực (Nhớ bấm Lưu Khu Vực).`, 'warn');
+      } else {
+        AppState.adminAttachedVariantsDraft.push(varId);
+        showToast(`Đã gắn biến thể "${varId}" vào khu vực (Nhớ bấm Lưu Khu Vực).`, 'info');
+      }
+      renderAdminVariantCatalogEditor();
+    });
+
     document.getElementById('btnSaveAdminRegion').addEventListener('click', () => {
       const id = document.getElementById('admRegId').value.trim();
       if (!id) return;
@@ -4058,13 +4349,18 @@
         name: document.getElementById('admRegName').value.trim() || id,
         originZ: Number(document.getElementById('admRegOriginZ').value) || 10,
         maxHeight: Math.min(32, Math.max(4, Number(document.getElementById('admRegMaxHeight').value) || 32)),
-        baseElevation: Number(document.getElementById('admRegElev').value) || 2,
-        treeDensity: Number(document.getElementById('admRegTree').value) || 0.1,
-        rockDensity: Number(document.getElementById('admRegRock').value) || 0.1,
+        baseElevation: Number(document.getElementById('admRegElev').value) || 3,
+        mountainHeightAmp: Number(document.getElementById('admRegMountainAmp').value) || 6,
+        heightSmoothFactor: Number(document.getElementById('admRegSmooth').value) || 0.7,
+        waterLevel: Number(document.getElementById('admRegWaterLevel').value) ?? 2,
+        treeDensity: Number(document.getElementById('admRegTree').value) || 0.14,
+        pebbleDensity: Number(document.getElementById('admRegRock').value) || 0.12,
+        rockDensity: Number(document.getElementById('admRegRock').value) || 0.12,
         oreDensity: Number(document.getElementById('admRegOre').value) || 0.05,
         voxels: JSON.parse(JSON.stringify(AppState.adminVoxelDraft)),
         scatterRules: JSON.parse(JSON.stringify(AppState.adminScatterRulesDraft)),
-        structureVariants: JSON.parse(JSON.stringify(AppState.adminStructureVariantsDraft))
+        structureVariants: JSON.parse(JSON.stringify(AppState.adminStructureVariantsDraft)),
+        attachedVariantIds: JSON.parse(JSON.stringify(AppState.adminAttachedVariantsDraft || ['var_trees_3types', 'var_minecraft_ores']))
       });
       const res = VZ.saveAdminEntityOverride('regions', id, newReg);
       if (!res.ok) showToast(res.error, 'error');
@@ -4204,8 +4500,8 @@
       if (el) el.addEventListener('input', () => renderAdminSeedPreviewGrid());
     });
 
-    // Trang Chơi 3D: các nút HUD
-    document.getElementById('btnPlaySkipToNight').addEventListener('click', () => {
+    // Trang Chơi 3D: các nút HUD (Dùng bindFastActionBtn để nhạy tức thì trên cả cảm ứng điện thoại và chuột)
+    bindFastActionBtn('btnPlaySkipToNight', () => {
       const world = AppState.activeWorld;
       if (!world) return;
       const rules = AppState.registry.spawnRules;
@@ -4225,13 +4521,16 @@
       VZ.saveWorld(world);
     });
 
-    document.getElementById('btnPlayToggleCraft').addEventListener('click', () => {
+    bindFastActionBtn('btnPlayToggleCraft', () => {
       Game3D.toggleCraftingModal();
     });
-    document.getElementById('btnCloseCrafting').addEventListener('click', () => {
+    bindFastActionBtn('btnCloseCrafting', () => {
       Game3D.toggleCraftingModal();
     });
-    document.getElementById('btnPlaySaveNow').addEventListener('click', () => {
+    bindFastActionBtn('touchBtnInteract', () => {
+      Game3D.toggleCraftingModal();
+    });
+    bindFastActionBtn('btnPlaySaveNow', () => {
       if (!AppState.activeWorld) return;
       const res = VZ.saveWorld(AppState.activeWorld);
       if (!res.ok) showToast(res.error, 'error');
@@ -4246,7 +4545,13 @@
     const initPage = window.VZ_INITIAL_PAGE || 'main';
     runAutomatedBrowserVerification();
     switchPage(initPage);
-  });
+  }
+
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', bootApplication);
+  } else {
+    bootApplication();
+  }
 })();
 
   </script>
