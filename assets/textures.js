@@ -81,6 +81,12 @@
 
   const DEFAULT_TEXTURES = {
     tex_grass_top: { id: 'tex_grass_top', name: 'Cỏ Mặt Trên', color: '#4d9e3f', accent: '#3b7d30', pattern: 'noise', url: makeSvgDataUri('#4d9e3f', '#3b7d30', 'noise') },
+    tex_snow: { id: 'tex_snow', name: 'Mặt Tuyết', color: '#e7f5fa', accent: '#b8d7e6', pattern: 'noise', url: makeSvgDataUri('#e7f5fa', '#b8d7e6', 'noise') },
+    tex_snow_side: { id: 'tex_snow_side', name: 'Tầng Tuyết', color: '#808a92', accent: '#e7f5fa', pattern: 'grass_side', url: makeSvgDataUri('#808a92', '#e7f5fa', 'grass_side') },
+    tex_mud: { id: 'tex_mud', name: 'Bùn Đầm', color: '#514c31', accent: '#778046', pattern: 'noise', url: makeSvgDataUri('#514c31', '#778046', 'noise') },
+    tex_cherry_grass: { id: 'tex_cherry_grass', name: 'Cỏ Hoa', color: '#799e68', accent: '#e9a2c0', pattern: 'noise', url: makeSvgDataUri('#799e68', '#e9a2c0', 'noise') },
+    tex_cherry_side: { id: 'tex_cherry_side', name: 'Đất Hoa', color: '#835c51', accent: '#e9a2c0', pattern: 'grass_side', url: makeSvgDataUri('#835c51', '#e9a2c0', 'grass_side') },
+    tex_cherry_leaves: { id: 'tex_cherry_leaves', name: 'Tán Anh Đào', color: '#df8aaa', accent: '#f6c4d9', pattern: 'noise', url: makeSvgDataUri('#df8aaa', '#f6c4d9', 'noise') },
     tex_grass_side: { id: 'tex_grass_side', name: 'Cỏ Mặt Bên', color: '#7c5836', accent: '#4d9e3f', pattern: 'grass_side', url: makeSvgDataUri('#7c5836', '#4d9e3f', 'grass_side') },
     tex_dirt: { id: 'tex_dirt', name: 'Đất Nền', color: '#7c5836', accent: '#5e4126', pattern: 'noise', url: makeSvgDataUri('#7c5836', '#5e4126', 'noise') },
     tex_stone: { id: 'tex_stone', name: 'Đá Nền Núi', color: '#7d848c', accent: '#5a6066', pattern: 'noise', url: makeSvgDataUri('#7d848c', '#5a6066', 'noise') },
