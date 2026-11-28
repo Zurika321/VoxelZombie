@@ -31,8 +31,8 @@
 (function(global) {
   'use strict';
 
-  const DATA_VERSION = '1.4.0';
-  const MAP_ALGO_VERSION = 'v1.4-mountain-water-variants';
+  const DATA_VERSION = '1.5.0';
+  const MAP_ALGO_VERSION = 'v1.5-world-zones-landforms';
   const STORAGE_KEYS = {
     ADMIN_DELTA: 'vz3d_admin_delta_v1',
     WORLDS_INDEX: 'vz3d_worlds_index_v1',
@@ -96,7 +96,7 @@
     const n00 = coordHashFloat(seedStr, x0, z0, 0, tag);
     const n10 = coordHashFloat(seedStr, x0 + 1, z0, 0, tag);
     const n01 = coordHashFloat(seedStr, x0, z0 + 1, 0, tag);
-    const n11 = coordHashFloat(seedStr, x0 + 1, z0 + 1, tag);
+    const n11 = coordHashFloat(seedStr, x0 + 1, z0 + 1, 0, tag);
 
     const nx0 = n00 * (1 - u) + n10 * u;
     const nx1 = n01 * (1 - u) + n11 * u;
@@ -120,9 +120,8 @@
 
   // ==========================================================================
   // 2. TOÀN BỘ NỘI DUNG MẶC ĐỊNH TRONG CODE (DEFAULT DEFINITIONS)
-  // - KHÔNG cho đào đất (blk_grass, blk_dirt) và đá nền (blk_stone): breakable = false!
-  // - Chỉ cho phép chặt cây (blk_wood, blk_leaves), nhặt đá cuội (blk_pebble)
-  //   và dùng Cúp đào Quặng (blk_coal_ore, blk_iron_ore, blk_gold_ore: requiresPickaxe = true).
+  // Đào được đất; đá nền và quặng cần Cúp; Đá Nền Đáy bất khả phá.
+  // Chỉ tài nguyên tự nhiên và quái cho XP, khối tự đặt và đất nền cho 0 XP.
   // ==========================================================================
   const DEFAULT_BLOCKS = {
     blk_bedrock: {
@@ -143,12 +142,12 @@
     },
     blk_grass: {
       id: 'blk_grass',
-      name: 'Đất Cỏ Tự Nhiên (Không Đào)',
+      name: 'Đất Cỏ Tự Nhiên',
       category: 'terrain',
       solid: true,
-      breakable: false, // Không cho đào đất
+      breakable: true,
       requiresPickaxe: false,
-      hardness: 999,
+      hardness: 1,
       xpReward: 0,
       dropItem: null,
       faces: {
@@ -159,12 +158,12 @@
     },
     blk_dirt: {
       id: 'blk_dirt',
-      name: 'Đất Nền Núi (Không Đào)',
+      name: 'Đất Nền Núi',
       category: 'terrain',
       solid: true,
-      breakable: false, // Không cho đào đất
+      breakable: true,
       requiresPickaxe: false,
-      hardness: 999,
+      hardness: 1,
       xpReward: 0,
       dropItem: null,
       faces: {
@@ -175,14 +174,14 @@
     },
     blk_stone: {
       id: 'blk_stone',
-      name: 'Đá Nền Núi (Không Đào)',
+      name: 'Đá Nền Núi (Cần Cúp)',
       category: 'terrain',
       solid: true,
-      breakable: false, // Không cho đào đá nền, chỉ nhặt đá cuội hoặc đào quặng
-      requiresPickaxe: false,
-      hardness: 999,
+      breakable: true,
+      requiresPickaxe: true,
+      hardness: 3,
       xpReward: 0,
-      dropItem: null,
+      dropItem: 'itm_stone',
       faces: {
         top: 'tex_stone', bottom: 'tex_stone',
         left: 'tex_stone', right: 'tex_stone',
@@ -535,6 +534,7 @@
       maxStepPerBlock: 1,         // Giới hạn chênh lệch tối đa giữa 2 block kề nhau
       waterLevel: 2,              // Mực nước hồ/suối tự nhiên
       macroZoneSizeChunks: 2,     // Số lượng Khu 8x8 liên kết trung bình thành 1 Khu Vực
+      allowedLandforms: ['plain', 'valley'],
       treeDensity: 0.14,
       pebbleDensity: 0.14,        // Đá cuội rải trên mặt đất để người chơi nhặt chế tạo Cúp
       oreDensity: 0.05,
@@ -566,6 +566,7 @@
       maxStepPerBlock: 1,
       waterLevel: 2,
       macroZoneSizeChunks: 3,
+      allowedLandforms: ['plain', 'hill', 'valley'],
       treeDensity: 0.25,
       pebbleDensity: 0.10,
       oreDensity: 0.04,
@@ -593,6 +594,7 @@
       maxStepPerBlock: 2,
       waterLevel: 2,
       macroZoneSizeChunks: 3,
+      allowedLandforms: ['plain', 'hill'],
       treeDensity: 0.04,
       pebbleDensity: 0.18,
       oreDensity: 0.16,
@@ -608,7 +610,59 @@
       ],
       structureVariants: [],
       attachedVariantIds: ['var_minecraft_ores', 'var_mountain_caves', 'var_trees_3types']
+    },
+    reg_snow: {
+      id: 'reg_snow', name: 'Rừng Tuyết', biomeType: 'snow', originZ: 18,
+      maxHeight: 32, baseElevation: 4, mountainHeightAmp: 6,
+      allowedLandforms: ['plain', 'hill'], waterLevel: 1,
+      treeDensity: 0.14, pebbleDensity: 0.13, oreDensity: 0.06,
+      nightFogMultiplier: 1.3, nightHazardMultiplier: 1.3, neutralSpawnChance: 0.15,
+      voxels: {}, scatterRules: [], structureVariants: [],
+      attachedVariantIds: ['var_trees_3types', 'var_minecraft_ores']
+    },
+    reg_swamp: {
+      id: 'reg_swamp', name: 'Đầm Lầy', biomeType: 'swamp', originZ: 15,
+      maxHeight: 32, baseElevation: 2, mountainHeightAmp: 2,
+      allowedLandforms: ['plain', 'valley'], waterLevel: 3,
+      treeDensity: 0.21, pebbleDensity: 0.07, oreDensity: 0.03,
+      nightFogMultiplier: 1.7, nightHazardMultiplier: 1.4, neutralSpawnChance: 0.25,
+      voxels: {}, scatterRules: [], structureVariants: [],
+      attachedVariantIds: ['var_trees_3types', 'var_minecraft_ores']
+    },
+    reg_cherry: {
+      id: 'reg_cherry', name: 'Rừng Hoa Anh Đào', biomeType: 'cherry', originZ: 17,
+      maxHeight: 32, baseElevation: 4, mountainHeightAmp: 4,
+      allowedLandforms: ['plain', 'hill', 'valley'], waterLevel: 2,
+      treeDensity: 0.18, pebbleDensity: 0.1, oreDensity: 0.04,
+      nightFogMultiplier: 1.1, nightHazardMultiplier: 1.0, neutralSpawnChance: 0.6,
+      voxels: {}, scatterRules: [], structureVariants: [],
+      attachedVariantIds: ['var_cherry_trees', 'var_minecraft_ores']
     }
+  };
+
+  // Mặc định được sinh từ code: không xuất hiện trong bản lưu người chơi.
+  for (const [id, name, top, side] of [
+    ['blk_snow', 'Tuyết', 'tex_snow', 'tex_snow_side'],
+    ['blk_mud', 'Bùn Đầm', 'tex_mud', 'tex_mud'],
+    ['blk_cherry_grass', 'Cỏ Hoa Anh Đào', 'tex_cherry_grass', 'tex_cherry_side']
+  ]) {
+    DEFAULT_BLOCKS[id] = {
+      ...DEFAULT_BLOCKS.blk_grass, id, name,
+      faces: { top, bottom: 'tex_dirt', left: side, right: side, front: side, back: side }
+    };
+  }
+  DEFAULT_BLOCKS.blk_cherry_leaves = {
+    ...DEFAULT_BLOCKS.blk_leaves, id: 'blk_cherry_leaves', name: 'Tán Hoa Anh Đào',
+    faces: Object.fromEntries(['top', 'bottom', 'left', 'right', 'front', 'back'].map(face => [face, 'tex_cherry_leaves']))
+  };
+  DEFAULT_STRUCTURES.str_tree_cherry = {
+    ...DEFAULT_STRUCTURES.str_tree_oak_1, id: 'str_tree_cherry', name: 'Cây Hoa Anh Đào',
+    voxels: Object.fromEntries(Object.entries(DEFAULT_STRUCTURES.str_tree_oak_1.voxels).map(([key, block]) => [key, block === 'blk_leaves' ? 'blk_cherry_leaves' : block]))
+  };
+  DEFAULT_VARIANTS.var_cherry_trees = {
+    id: 'var_cherry_trees', name: 'Cây Hoa Anh Đào', category: 'shaped', rotateBySeed: true,
+    instancesPerChunk: 2, spawnChance: 0.55,
+    subTypes: [{ id: 'cherry', structureId: 'str_tree_cherry', weight: 100 }]
   };
 
   const DEFAULT_REGION_PLACEMENTS = [
@@ -1373,126 +1427,116 @@
     return ida === idb ? 0 : (ida > idb ? 1 : -1);
   }
 
-  // Liên kết nhiều Khu 8x8 thành 1 Khu Vực (nhỏ hay lớn từ 2..6 Khu tùy theo Seed) bằng lưới Voronoi/Macro-Cell
-  function selectBiomeRegionForChunk(seedStr, cx, cz, registry) {
+  // Điểm gieo Zone tính bằng tọa độ thế giới. Ô 8x8 chỉ là đơn vị tải,
+  // không phải đơn vị quyết định biome hay độ cao.
+  const zoneSiteCaches = new WeakMap();
+  function getZoneAtBlock(seedStr, wx, wz, registry) {
     const regions = registry.regions || DEFAULT_REGIONS;
-    if (cx === 0 && cz === 0 && regions.reg_shelter) {
-      return regions.reg_shelter;
-    }
-    // Đảm bảo ở cấp 1 (3x3 Khu đầu tiên) có đủ cả Rừng Hoang và Núi Quặng
-    if (cx === 1 && cz === 0 && regions.reg_wild_forest) return regions.reg_wild_forest;
-    if (cx === -1 && cz === 0 && regions.reg_ore_hills) return regions.reg_ore_hills;
-
     const avail = Object.values(regions).filter(r => !r._disabled);
-    if (avail.length === 0) return DEFAULT_REGIONS.reg_shelter;
-    const nonShelter = avail.filter(r => r.id !== 'reg_shelter');
-    const pool = nonShelter.length > 0 ? nonShelter : avail;
+    const pool = avail.filter(r => r.id !== 'reg_shelter');
+    if (!pool.length) pool.push(...(avail.length ? avail : [DEFAULT_REGIONS.reg_shelter]));
     pool.sort((a, b) => (a.id > b.id ? 1 : -1));
-
-    // Tìm tâm Khu Vực (Macro-Region Voronoi Seed Point) gần nhất để gom nhiều Khu 8x8 liền kề thành 1 Khu Vực lớn hoặc nhỏ tùy Seed
-    const macroScale = 2.5;
-    const gx = Math.floor(cx / macroScale);
-    const gz = Math.floor(cz / macroScale);
-    let bestDistSq = Infinity;
-    let bestMacroHash = 0;
-
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
+    let siteCache = zoneSiteCaches.get(registry);
+    if (!siteCache) { siteCache = new Map(); zoneSiteCaches.set(registry, siteCache); }
+    const macroScale = 40; // trung bình 5 ô 8x8; bán kính thay đổi theo seed
+    const gx = Math.floor(wx / macroScale);
+    const gz = Math.floor(wz / macroScale);
+    let winner = null;
+    let runnerUp = null;
+    const nearbySites = [];
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
         const mx = gx + dx;
         const mz = gz + dz;
-        const px = (mx + coordHashFloat(seedStr, mx, mz, 11, 'vor_x')) * macroScale;
-        const pz = (mz + coordHashFloat(seedStr, mx, mz, 12, 'vor_z')) * macroScale;
-        const weight = 0.65 + coordHashFloat(seedStr, mx, mz, 13, 'vor_size') * 0.7; // Tạo khu vực nhỏ hay lớn tùy seed
-        const dSq = ((cx - px) * (cx - px) + (cz - pz) * (cz - pz)) * weight;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestMacroHash = coordHashFloat(seedStr, mx, mz, 14, 'vor_biome');
+        const cacheKey = `${seedStr}|${mx}|${mz}`;
+        let site = siteCache.get(cacheKey);
+        if (!site) {
+          const origin = mx === 0 && mz === 0 && regions.reg_shelter && !regions.reg_shelter._disabled;
+          const px = origin ? 4 : (mx + 0.2 + coordHashFloat(seedStr, mx, mz, 11, 'zone_x') * 0.6) * macroScale;
+          const pz = origin ? 4 : (mz + 0.2 + coordHashFloat(seedStr, mx, mz, 12, 'zone_z') * 0.6) * macroScale;
+          const region = origin ? regions.reg_shelter : pool[Math.floor(coordHashFloat(seedStr, mx, mz, 14, 'zone_biome') * pool.length)];
+          const configuredSize = Math.max(1, Math.min(7, Number(region.macroZoneSizeChunks) || 3));
+          const size = (0.72 + coordHashFloat(seedStr, mx, mz, 13, 'zone_size') * 0.7) * Math.max(0.6, Math.min(1.5, configuredSize / 3));
+          site = { id: `zone_${mx}_${mz}`, region, centerX: px, centerZ: pz, size };
+          if (siteCache.size > 2000) siteCache.clear();
+          siteCache.set(cacheKey, site);
         }
+        const distance = Math.hypot(wx - site.centerX, wz - site.centerZ) / site.size;
+        site = { ...site, distance };
+        nearbySites.push(site);
+        if (!winner || distance < winner.distance) { runnerUp = winner; winner = site; }
+        else if (!runnerUp || distance < runnerUp.distance) runnerUp = site;
       }
     }
+    const blendWidth = 4 + Math.max(0, Math.min(1, Number(winner.region.heightSmoothFactor ?? 0.7))) * 7;
+    return {
+      ...winner, neighbor: runnerUp,
+      nearbySites: nearbySites.filter(site => site.distance - winner.distance < 12),
+      transition: runnerUp ? Math.max(0, Math.min(1, (runnerUp.distance - winner.distance) / blendWidth)) : 1
+    };
+  }
 
-    const idx = Math.floor(bestMacroHash * pool.length) % pool.length;
-    return pool[idx];
+  function selectBiomeRegionForChunk(seedStr, cx, cz, registry) {
+    return getZoneAtBlock(seedStr, cx * CHUNK_SIZE + 3.5, cz * CHUNK_SIZE + 3.5, registry).region;
+  }
+
+  function getLandformAtBlock(seedStr, wx, wz, region) {
+    const allowed = Array.isArray(region.allowedLandforms) && region.allowedLandforms.length
+      ? region.allowedLandforms : ['plain'];
+    // Địa mạo liên tục trên toàn thế giới; Zone chỉ cho phép hoặc chặn từng kiểu.
+    const field = smoothNoise2D(seedStr, wx, wz, 70, 'landform');
+    const candidate = field > 0.59 ? 'hill' : field < 0.37 ? 'valley' : 'plain';
+    return allowed.includes(candidate) ? candidate : 'plain';
   }
 
   // Tính độ cao mục tiêu (Target Anchor Elevation) tại tâm của một Khu (cx, cz)
   function getRawChunkTargetElevation(seedStr, cx, cz, registry) {
-    if (cx === 0 && cz === 0) return 3.0; // Vùng trú ẩn trung tâm bằng phẳng, thuận lợi khởi đầu
-    const biome = selectBiomeRegionForChunk(seedStr, cx, cz, registry);
-    const baseElev = Number(biome.baseElevation) || 3;
-    const mountainAmp = Number(biome.mountainHeightAmp) !== undefined
-      ? Number(biome.mountainHeightAmp)
-      : (biome.biomeType === 'ore_hills' ? 9 : 4);
-
-    // Đỉnh núi tự nhiên dựa trên noise quy mô vùng
-    const ridgeNoise = smoothNoise2D(seedStr, cx * CHUNK_SIZE + 4, cz * CHUNK_SIZE + 4, 16, 'mtn_ridge');
-    const peakBoost = coordHashFloat(seedStr, cx, cz, 0, 'mtn_peak') > 0.65 ? mountainAmp * 0.4 : 0;
-    return baseElev + ridgeNoise * mountainAmp + peakBoost;
+    return computeSeamlessSurfaceHeightAt(seedStr, cx * CHUNK_SIZE + 4, cz * CHUNK_SIZE + 4, null, MAX_HEIGHT, registry);
   }
 
   // Làm mượt và giới hạn chênh lệch độ cao giữa Khu (cx, cz) và 4 Khu kế tiếp xung quanh
   // Giúp các Khu tự động điều chỉnh độ cao để tạo núi liền mạch mà Khu kế tiếp không bị đẩy quá cao hoặc quá thấp!
   function getSmoothedChunkElevation(seedStr, cx, cz, registry) {
-    if (cx === 0 && cz === 0) return 3.0;
-    const selfRaw = getRawChunkTargetElevation(seedStr, cx, cz, registry);
-    const n1 = getRawChunkTargetElevation(seedStr, cx + 1, cz, registry);
-    const n2 = getRawChunkTargetElevation(seedStr, cx - 1, cz, registry);
-    const n3 = getRawChunkTargetElevation(seedStr, cx, cz + 1, registry);
-    const n4 = getRawChunkTargetElevation(seedStr, cx, cz - 1, registry);
-    const neighborAvg = (n1 + n2 + n3 + n4) * 0.25;
-
-    const biome = selectBiomeRegionForChunk(seedStr, cx, cz, registry);
-    const smoothFactor = biome.heightSmoothFactor !== undefined ? Number(biome.heightSmoothFactor) : 0.68;
-
-    // Pha trộn giữa độ cao gốc và trung bình các Khu lân cận, đồng thời kẹp biên độ chênh lệch tối đa mỗi Khu là +-4 block
-    const blended = selfRaw * (1 - smoothFactor * 0.5) + neighborAvg * (smoothFactor * 0.5);
-    const maxDeltaFromNeighbors = 4.0;
-    return Math.max(
-      neighborAvg - maxDeltaFromNeighbors,
-      Math.min(neighborAvg + maxDeltaFromNeighbors, blended)
-    );
+    return getRawChunkTargetElevation(seedStr, cx, cz, registry);
   }
 
-  // Nội suy song tuyến tính (Bilinear Interpolation) độ cao từ 4 góc Khu 8x8 + nhiễu chi tiết tạo sườn núi liên kết mượt mà
-  function computeSeamlessSurfaceHeightAt(seedStr, wx, wz, biome, maxRegH, registry) {
+  // Hàm cao độ toàn cục: không phụ thuộc thứ tự load hoặc biên của ô 8x8.
+  function computeSeamlessSurfaceHeightAt(seedStr, wx, wz, biome, maxRegH, registry, zoneOverride = null) {
     const cx = Math.floor(wx / CHUNK_SIZE);
     const cz = Math.floor(wz / CHUNK_SIZE);
     const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
     const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
 
-    // Khu trung tâm nhà trú ẩn (0,0) giữ mặt bằng phẳng ở trung tâm nhưng vẫn có bờ hồ nước nhỏ ở góc
-    if (cx === 0 && cz === 0 && lx >= 1 && lx <= 5 && lz >= 1 && lz <= 5) {
-      return 3;
+    // Khoảng trống xây căn cứ chuyển dần vào địa hình tự nhiên, không có mép phẳng 8x8.
+
+    const zone = zoneOverride || getZoneAtBlock(seedStr, wx, wz, registry);
+    const landformField = smoothNoise2D(seedStr, wx, wz, 70, 'landform');
+    const shapeEase = value => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t); };
+    const hillStrength = shapeEase((landformField - 0.49) / 0.22);
+    const valleyStrength = shapeEase((0.5 - landformField) / 0.21);
+    const broad = smoothNoise2D(seedStr, wx, wz, 40, 'ground_broad') * 2.5;
+    const hillNoise = smoothNoise2D(seedStr, wx, wz, 26, 'hill') * 1.8 + 0.7;
+    const valleyNoise = (0.5 + smoothNoise2D(seedStr, wx, wz, 30, 'valley') * 0.8) * 2.0;
+    function elevation(region) {
+      const base = Number(region.baseElevation ?? 3);
+      const allowed = region.allowedLandforms || ['plain'];
+      const hill = allowed.includes('hill') ? hillStrength * hillNoise * Number(region.mountainHeightAmp ?? 4) * 0.55 : 0;
+      const valley = allowed.includes('valley') ? valleyStrength * valleyNoise : 0;
+      return base + broad + hill - valley;
     }
-
-    // Lấy độ cao đã làm mượt tại 4 đỉnh góc của Khu (cx, cz) bằng trung bình của 4 Khu giao tại mỗi góc
-    function cornerElev(cornerX, cornerZ) {
-      const e00 = getSmoothedChunkElevation(seedStr, cornerX - 1, cornerZ - 1, registry);
-      const e10 = getSmoothedChunkElevation(seedStr, cornerX, cornerZ - 1, registry);
-      const e01 = getSmoothedChunkElevation(seedStr, cornerX - 1, cornerZ, registry);
-      const e11 = getSmoothedChunkElevation(seedStr, cornerX, cornerZ, registry);
-      return (e00 + e10 + e01 + e11) * 0.25;
+    // Nhiều Zone gần nhau cùng góp độ cao; giao điểm 3 Zone không làm nhảy bậc.
+    let sum = 0, totalWeight = 0;
+    for (const site of zone.nearbySites || [zone]) {
+      const difference = site.distance - zone.distance;
+      const weight = Math.exp(-Math.pow(difference / 4, 2));
+      sum += elevation(site.region) * weight;
+      totalWeight += weight;
     }
-
-    const c00 = cornerElev(cx, cz);
-    const c10 = cornerElev(cx + 1, cz);
-    const c01 = cornerElev(cx, cz + 1);
-    const c11 = cornerElev(cx + 1, cz + 1);
-
-    const tx = (lx + 0.5) / CHUNK_SIZE;
-    const tz = (lz + 0.5) / CHUNK_SIZE;
-    const ux = tx * tx * (3 - 2 * tx);
-    const uz = tz * tz * (3 - 2 * tz);
-
-    const interpBase =
-      c00 * (1 - ux) * (1 - uz) +
-      c10 * ux * (1 - uz) +
-      c01 * (1 - ux) * uz +
-      c11 * ux * uz;
-
-    // Nhiễu địa hình chi tiết tạo đỉnh núi hoặc lòng hồ nước
-    const detailNoise = (smoothNoise2D(seedStr, wx, wz, 7, 'mtn_detail') - 0.42) * 3.2;
-    const rawY = Math.round(interpBase + detailNoise);
+    const base = sum / totalWeight;
+    const detailNoise = (smoothNoise2D(seedStr, wx, wz, 9, 'ground_detail') - 0.5) * 1.6;
+    const distanceFromCamp = Math.hypot(wx - 3.5, wz - 3.5);
+    const campBlend = Math.max(0, Math.min(1, (distanceFromCamp - 2.8) / 6));
+    const rawY = Math.round(3 * (1 - campBlend) + (base + detailNoise) * campBlend);
     return Math.max(1, Math.min(maxRegH - 6, rawY));
   }
 
@@ -1512,9 +1556,10 @@
       });
     }
 
-    const templateRoll = coordHashFloat(seedStr, cx, cz, 1, 'seed_stamp');
-    if ((cx === 0 && cz === 0) || templateRoll < 0.45) {
-      const stampRegion = (cx === 0 && cz === 0 && regions.reg_shelter) ? regions.reg_shelter : baseRegion;
+    const site = getZoneAtBlock(seedStr, cx * CHUNK_SIZE + 3.5, cz * CHUNK_SIZE + 3.5, registry);
+    // Một mẫu ở tâm Zone, không đóng dấu giống nhau lên từng ô 8x8.
+    if (cx === Math.floor(site.centerX / CHUNK_SIZE) && cz === Math.floor(site.centerZ / CHUNK_SIZE)) {
+      const stampRegion = site.region;
       if (stampRegion && stampRegion.voxels && Object.keys(stampRegion.voxels).length > 0) {
         candidates.push({
           layerId: `seed_tpl_${cx}_${cz}_${stampRegion.id}`,
@@ -1730,6 +1775,7 @@
     for (let vIdx = 0; vIdx < variants.length; vIdx++) {
       const sv = variants[vIdx];
       if (!sv || !sv.structureId) continue;
+      if (biome.id === 'reg_shelter' && (cx !== 0 || cz !== 0)) continue;
       const structDef = structuresCatalog[sv.structureId];
       if (!structDef || !structDef.voxels) continue;
 
@@ -1756,6 +1802,7 @@
         const baseLz = (sv.fixedLocalZ !== undefined && inst === 0)
           ? Math.max(0, Math.min(maxAnchorZ, Number(sv.fixedLocalZ)))
           : Math.floor(rng() * (maxAnchorZ + 1));
+        if (getZoneAtBlock(seedStr, wxStart + baseLx + sw / 2, wzStart + baseLz + sd / 2, registry).region.id !== biome.id) continue;
 
         const anchorSurfY = surfaceHeights[`${baseLx},${baseLz}`] || 3;
         const foundationBlk = sv.overrideFoundationBlockId !== undefined
@@ -1812,8 +1859,9 @@
 
           const sw = Math.max(1, Number(structDef.width) || 3);
           const sd = Math.max(1, Number(structDef.depth) || 3);
-          const baseLx = Math.floor(rng() * Math.max(1, CHUNK_SIZE - sw));
-          const baseLz = Math.floor(rng() * Math.max(1, CHUNK_SIZE - sd));
+          const baseLx = Math.floor(rng() * Math.max(1, CHUNK_SIZE - sw + 1));
+          const baseLz = Math.floor(rng() * Math.max(1, CHUNK_SIZE - sd + 1));
+          if (getZoneAtBlock(seedStr, wxStart + baseLx + sw / 2, wzStart + baseLz + sd / 2, registry).region.id !== biome.id) continue;
 
           // Tránh đặt đè lên nhà trú ẩn ở trung tâm chunk (0,0)
           if (cx === 0 && cz === 0 && baseLx >= 1 && baseLx <= 5 && baseLz >= 1 && baseLz <= 5) continue;
@@ -1863,6 +1911,7 @@
 
             for (let step = 0; step < veinSize; step++) {
               if (curLx >= 0 && curLx < CHUNK_SIZE && curLz >= 0 && curLz < CHUNK_SIZE && curY >= 1 && curY < maxRegH) {
+                if (getZoneAtBlock(seedStr, wxStart + curLx, wzStart + curLz, registry).region.id !== biome.id) break;
                 // Không đè lên nhà trú ẩn ở giữa chunk (0,0)
                 if (!(cx === 0 && cz === 0 && curLx >= 2 && curLx <= 4 && curLz >= 2 && curLz <= 4)) {
                   const wx = wxStart + curLx;
@@ -1889,6 +1938,8 @@
       // LOẠI 2B: BIẾN THỂ HANG ĐỘNG (TỪ MẶT ĐẤT ĐI XUỐNG HOẶC ĐI NGANG VÀO NÚI)
       // ----------------------------------------------------------------------
       else if (varDef.category === 'ore_cave' && varDef.subMode === 'cave_carve') {
+        const zoneSite = getZoneAtBlock(seedStr, wxStart + 4, wzStart + 4, registry);
+        if (cx !== Math.floor(zoneSite.centerX / CHUNK_SIZE) || cz !== Math.floor(zoneSite.centerZ / CHUNK_SIZE)) continue;
         const rng = createSeededRNG(seedStr, `var_cave|${cx}|${cz}|${biome.id}|${varDef.id}`);
         const chance = varDef.spawnChance !== undefined ? Number(varDef.spawnChance) : 0.75;
         if (rng() > chance) continue;
@@ -1933,7 +1984,8 @@
           const wallLx = Math.max(0, Math.min(CHUNK_SIZE - 1, cLx + (dirZ !== 0 ? 1 : 0)));
           const wallLz = Math.max(0, Math.min(CHUNK_SIZE - 1, cLz + (dirX !== 0 ? 1 : 0)));
           if (cY >= 1 && cY < maxRegH) {
-            blocks.set(`${wxStart + wallLx},${cY},${wzStart + wallLz}`, {
+            const wallKey = `${wxStart + wallLx},${cY},${wzStart + wallLz}`;
+            if (blocks.has(wallKey)) blocks.set(wallKey, {
               blockId: exposeOre,
               naturalResource: true,
               sourceRegionId: biome.id,
@@ -1972,6 +2024,7 @@
 
     const blocks = new Map();
     const surfaceHeights = {};
+    const columnRegions = {};
     const wxStart = cx * CHUNK_SIZE;
     const wzStart = cz * CHUNK_SIZE;
 
@@ -1983,23 +2036,29 @@
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
         const wx = wxStart + lx;
         const wz = wzStart + lz;
-
-        const surfY = computeSeamlessSurfaceHeightAt(seedStr, wx, wz, biome, maxRegH, registry);
+        const columnZone = getZoneAtBlock(seedStr, wx, wz, registry);
+        const columnBiome = columnZone.region;
+        const columnWater = Number(columnBiome.waterLevel ?? DEFAULT_WATER_LEVEL);
+        columnRegions[`${lx},${lz}`] = columnBiome;
+        const surfY = computeSeamlessSurfaceHeightAt(seedStr, wx, wz, columnBiome, MAX_HEIGHT, registry, columnZone);
         surfaceHeights[`${lx},${lz}`] = surfY;
 
         blocks.set(`${wx},0,${wz}`, {
           blockId: 'blk_bedrock',
           naturalResource: false,
-          sourceRegionId: biome.id,
-          originZ: dominantLayer.originZ
+          sourceRegionId: columnBiome.id,
+          originZ: columnBiome.originZ
         });
 
         for (let y = 1; y <= surfY; y++) {
           let bId = 'blk_dirt';
           if (y === surfY) {
-            if (surfY >= 7 || (biome.biomeType === 'ore_hills' && surfY >= 5)) {
+            if (columnBiome.biomeType === 'snow') bId = 'blk_snow';
+            else if (columnBiome.biomeType === 'swamp') bId = 'blk_mud';
+            else if (columnBiome.biomeType === 'cherry') bId = 'blk_cherry_grass';
+            else if (surfY >= 9 && columnBiome.biomeType === 'ore_hills') {
               bId = 'blk_stone'; // Sườn núi đá cao
-            } else if (surfY < waterLevel) {
+            } else if (surfY < columnWater) {
               bId = 'blk_dirt';  // Đáy hồ nước
             } else {
               bId = 'blk_grass';
@@ -2010,19 +2069,19 @@
           blocks.set(`${wx},${y},${wz}`, {
             blockId: bId,
             naturalResource: false,
-            sourceRegionId: biome.id,
-            originZ: dominantLayer.originZ
+            sourceRegionId: columnBiome.id,
+            originZ: columnBiome.originZ
           });
         }
 
         // Nếu độ cao mặt đất thấp hơn hoặc bằng waterLevel tại vùng trũng -> Lấp Nước (blk_water)
-        if (surfY < waterLevel) {
-          for (let wy = surfY + 1; wy <= waterLevel; wy++) {
+        if (surfY < columnWater) {
+          for (let wy = surfY + 1; wy <= columnWater; wy++) {
             blocks.set(`${wx},${wy},${wz}`, {
               blockId: 'blk_water',
               naturalResource: false,
-              sourceRegionId: biome.id,
-              originZ: dominantLayer.originZ
+              sourceRegionId: columnBiome.id,
+              originZ: columnBiome.originZ
             });
           }
         }
@@ -2089,27 +2148,29 @@
     }
 
     // Rải Đá Cuội nhặt được (blk_pebble) và Quặng lộ thiên trên mặt đất theo Seed
-    for (let lx = 1; lx < CHUNK_SIZE - 1; lx++) {
-      for (let lz = 1; lz < CHUNK_SIZE - 1; lz++) {
+    for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+      for (let lz = 0; lz < CHUNK_SIZE; lz++) {
         if (cx === 0 && cz === 0 && lx >= 1 && lx <= 6 && lz >= 1 && lz <= 6) continue;
         const wx = wxStart + lx;
         const wz = wzStart + lz;
         const surfY = surfaceHeights[`${lx},${lz}`];
-        if (surfY <= waterLevel && blocks.get(`${wx},${waterLevel},${wz}`)?.blockId === 'blk_water') continue;
+        const localBiome = columnRegions[`${lx},${lz}`];
+        const localWater = Number(localBiome.waterLevel ?? DEFAULT_WATER_LEVEL);
+        if (surfY <= localWater && blocks.get(`${wx},${localWater},${wz}`)?.blockId === 'blk_water') continue;
 
         const sy = surfY + 1;
         const rRoll = coordHashFloat(seedStr, wx, wz, 2, 'res_roll');
         const subRoll = coordHashFloat(seedStr, wx, wz, 3, 'res_sub');
 
-        const pebbleCut = Number(biome.pebbleDensity ?? biome.rockDensity) || 0.12;
-        const oreCut = pebbleCut + (Number(biome.oreDensity) || 0.06);
+        const pebbleCut = Number(localBiome.pebbleDensity ?? localBiome.rockDensity) || 0.12;
+        const oreCut = pebbleCut + (Number(localBiome.oreDensity) || 0.06);
 
         if (rRoll < pebbleCut) {
           blocks.set(`${wx},${sy},${wz}`, {
             blockId: 'blk_pebble',
             naturalResource: true,
-            sourceRegionId: biome.id,
-            originZ: dominantLayer.originZ
+            sourceRegionId: localBiome.id,
+            originZ: localBiome.originZ
           });
         } else if (rRoll < oreCut) {
           let oreId = 'blk_coal_ore';
@@ -2118,8 +2179,8 @@
           blocks.set(`${wx},${sy},${wz}`, {
             blockId: oreId,
             naturalResource: true,
-            sourceRegionId: biome.id,
-            originZ: dominantLayer.originZ
+            sourceRegionId: localBiome.id,
+            originZ: localBiome.originZ
           });
         }
       }
@@ -2133,10 +2194,14 @@
         const placements = generateDeterministicScatterPositions(seedStr, cx, cz, biome.id, rIdx, rule, maxRegH);
         for (const p of placements) {
           const wx = wxStart + p.lx;
-          const wy = p.ly;
+          const columnBiome = columnRegions[`${p.lx},${p.lz}`];
+          if (columnBiome.id !== biome.id) continue;
+          const wy = p.blockId === 'blk_pebble' ? surfaceHeights[`${p.lx},${p.lz}`] + 1 : p.ly;
           const wz = wzStart + p.lz;
           if (wy <= 0 || wy >= maxRegH) continue;
           const wKey = `${wx},${wy},${wz}`;
+          if (p.blockId !== 'blk_pebble' && blocks.get(wKey)?.blockId !== 'blk_stone') continue;
+          if (p.blockId === 'blk_pebble' && blocks.has(wKey)) continue;
           if (p.blockId === VOID_CELL) {
             blocks.delete(wKey);
           } else {
@@ -2225,6 +2290,9 @@
       dominantRegionName: biome.name,
       originZ: dominantLayer.originZ,
       waterLevel,
+      zoneId: getZoneAtBlock(seedStr, wxStart + 3.5, wzStart + 3.5, registry).id,
+      landform: getLandformAtBlock(seedStr, wxStart + 3.5, wzStart + 3.5, biome),
+      surfaceHeights,
       layers,
       blocks
     };
@@ -2241,18 +2309,18 @@
     if (blockDef.isLiquid || blockDef.id === 'blk_water') {
       return { allowed: false, reason: 'Không thể đập khối Nước!' };
     }
-    if (blockDef.breakable === false || blockDef.id === 'blk_grass' || blockDef.id === 'blk_dirt' || blockDef.id === 'blk_stone' || blockDef.id === 'blk_bedrock') {
+    if (blockDef.breakable === false || blockDef.id === 'blk_bedrock') {
       return {
         allowed: false,
-        reason: `Không thể đào Đất hoặc Đá nền (${blockDef.name})! Bạn chỉ có thể chặt Cây, nhặt Đá Cuội trên mặt đất và dùng Cúp đào Quặng.`
+        reason: `Không thể phá khối ${blockDef.name}.`
       };
     }
     if (blockDef.requiresPickaxe || blockDef.category === 'ore') {
-      const hasPickaxe = Boolean(toolItemDef && (toolItemDef.toolClass === 'pickaxe' || toolItemDef.type === 'tool'));
+      const hasPickaxe = Boolean(toolItemDef && toolItemDef.toolClass === 'pickaxe');
       if (!hasPickaxe) {
         return {
           allowed: false,
-          reason: `Muốn đào ${blockDef.name} cần cầm Cúp! Hãy dùng Rìu chặt cây lấy Gỗ + nhặt Đá Cuội trên mặt đất rồi mở Bàn Chế Tạo (E) để ghép Cúp Đá.`
+          reason: `Muốn đào ${blockDef.name} cần cầm Cúp. Chặt cây, nhặt Đá Cuội rồi chế Cúp trong Bàn Chế Tạo (E).`
         };
       }
     }
@@ -2428,6 +2496,9 @@
     if (!raw) return null;
     try {
       const w = JSON.parse(raw);
+      if (w && w.mapAlgoVersion && w.mapAlgoVersion !== MAP_ALGO_VERSION) {
+        w._needsMapUpgrade = true;
+      }
       // Đảm bảo bản lưu cũ nếu chưa có Rìu khởi đầu thì vẫn hoạt động trơn tru
       if (w && w.player && Array.isArray(w.player.inventory) && w.player.inventory.length === 0) {
         w.player.inventory = deepClone(DEFAULT_STARTER_INVENTORY);
@@ -2457,7 +2528,7 @@
     return safeLocalStorageGet(STORAGE_KEYS.ACTIVE_WORLD_ID);
   }
 
-  // Khai thác khối: kiểm tra nghiêm ngặt điều kiện công cụ (không cho đào đất/đá nền, đào quặng phải có Cúp)
+  // Khai thác khối: điều kiện công cụ và delta phá khối gọn nhẹ.
   function recordBlockHarvest(worldSave, chunkBlocksMap, wx, wy, wz, registry, activeToolDef = undefined) {
     const key = `${wx},${wy},${wz}`;
     const cell = chunkBlocksMap.get(key);
@@ -2476,7 +2547,7 @@
       toolDef = slot ? itemsCat[slot.itemId] : null;
     }
 
-    // Khối do người chơi tự đặt (ván gỗ, tường đá...) luôn cho phép tháo dỡ; khối tự nhiên của thế giới phải tuân thủ quy tắc không đào đất/đá nền & cần Cúp khi đào Quặng
+    // Khối tự đặt tháo dỡ được; đá và quặng tự nhiên đòi đúng công cụ.
     if (!cell.playerPlaced) {
       const check = canHarvestBlockWithTool(blockDef, toolDef);
       if (!check.allowed) {
@@ -2500,7 +2571,8 @@
 
     let xpResult = { leveledUp: false, xpGained: 0, expansions: [] };
     if (isNatural && (Number(blockDef.xpReward) || 0) > 0) {
-      worldSave.harvestedResources[key] = 1;
+      // playerMods[key] = null đã ghi nhận vĩnh viễn khối bị khai thác;
+      // không lặp lại cùng tọa độ ở harvestedResources cho bản lưu mới.
       xpResult = grantPlayerXp(worldSave, blockDef.xpReward, `Khai thác ${blockDef.name}`, registry.spawnRules);
     }
 
@@ -2515,6 +2587,7 @@
   }
 
   function recordBlockPlacement(worldSave, chunkBlocksMap, wx, wy, wz, blockId) {
+    if (!Number.isInteger(wy) || wy <= 0 || wy >= MAX_HEIGHT) return { success: false, error: 'Vượt quá độ cao xây dựng.' };
     const key = `${wx},${wy},${wz}`;
     const existing = chunkBlocksMap.get(key);
     // Cho phép đặt khối đè lên khối Nước (blk_water) nhưng không đè lên khối rắn khác
@@ -2673,6 +2746,8 @@
     getLevelExpansionDiff,
     compareRegionPriority,
     selectBiomeRegionForChunk,
+    getZoneAtBlock,
+    getLandformAtBlock,
     getRawChunkTargetElevation,
     getSmoothedChunkElevation,
     computeSeamlessSurfaceHeightAt,

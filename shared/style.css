@@ -101,6 +101,43 @@ body {
   -webkit-user-select: none;
 }
 
+body.playing > header { display: none; }
+body.playing #viewPlay { height: 100dvh; }
+#playTopVitals {
+  position: absolute; z-index: 24; top: max(9px, env(safe-area-inset-top));
+  left: 50%; transform: translateX(-50%); width: min(280px, 48vw);
+  background: rgba(8, 18, 30, .79); border: 1px solid rgba(148, 163, 184, .3);
+  border-radius: 12px; padding: 7px 9px; pointer-events: none;
+  font: 600 11px system-ui, sans-serif; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+}
+.vital-line { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.vital-line + .vital-line { margin-top: 5px; }
+.vital-line > span { font-size: 10px; }
+.vital-track { flex: 1; min-width: 20px; height: 6px; border-radius: 4px; overflow: hidden; background: #172333; }
+.vital-fill { height: 100%; transition: width .15s; }
+.vital-fill.hp { background: #f87171; }
+.vital-fill.xp { background: #fbbf24; }
+.play-toolbar-left { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 10px; z-index: 25; display: flex; gap: 5px; }
+.play-toolbar-left button, .play-info, .action-btn {
+  border: 1px solid #64748b; background: rgba(15,23,42,.86); color: white;
+  border-radius: 10px; padding: 6px 10px; min-width: 37px; min-height: 37px;
+  font-weight: 700; text-shadow: 0 1px 2px #020617;
+}
+.play-info { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 10px; z-index: 25; }
+.action-btn { background: rgba(12, 45, 52, .9); min-height: 43px; }
+.action-btn:active { background: #047857; }
+#viewPlay .play-debug-panel { display: none; }
+#viewPlay.show-details .play-debug-panel { display: flex; }
+body.playing #toastContainer { top: max(55px, calc(env(safe-area-inset-top) + 50px)); }
+body.playing.hide-notices #toastContainer { display: none; }
+@media (max-width: 600px) {
+  #playTopVitals { width: min(230px, 54vw); padding: 5px 6px; }
+  .vital-line > span { font-size: 9px; }
+  #viewPlay .play-debug-panel { max-width: 44vw; }
+  #viewPlay .play-debug-panel > div { max-height: 65dvh; overflow: auto; }
+  #hudTargetPrompt { bottom: 100px; font-size: 10px; }
+}
+
 /* Hộp thông báo góc trái trên: giới hạn 50% chiều cao khung canvas, đẩy thông báo cũ lên trên và tự xóa khi tràn */
 #toastContainer {
   position: fixed;
