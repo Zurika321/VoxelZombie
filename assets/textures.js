@@ -1,5 +1,6 @@
 // Procedural Atlas & Texture URI Generator (Small Data URIs / Procedural SVG Paths)
 // Texture lớn dùng đường dẫn hoặc mã textureId, không lưu ảnh lớn vào localStorage.
+// Bổ sung 3 mức texture vết nứt phá khối (25%, 50%, 75%) phủ lên 4 bề mặt xung quanh khối.
 (function(global) {
   function makeSvgDataUri(bg, fg, patternType) {
     let inner = '';
@@ -46,6 +47,33 @@
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
+  // Tạo SVG Data URI cho 3 cấp độ vết nứt khi đập khối:
+  // stage 1 (25%): vết nứt nhỏ ở tâm
+  // stage 2 (50%): vết nứt trung bình lan nhánh
+  // stage 3 (75%): vết nứt lớn chằng chịt sắp vỡ
+  function makeCrackStageSvgDataUri(stage) {
+    let paths = '';
+    if (stage === 1) {
+      paths = `<path d="M8 5 L7 8 L9 10 M7 8 L5 9" stroke="#111827" stroke-width="1.2" fill="none" stroke-linecap="square"/>
+               <path d="M8 5 L7 8 L9 10" stroke="#ffffff" stroke-width="0.4" fill="none" opacity="0.45"/>`;
+    } else if (stage === 2) {
+      paths = `<path d="M8 3 L6 7 L9 10 L7 13 M6 7 L3 8 M9 10 L13 9 M7 6 L11 4" stroke="#0f172a" stroke-width="1.4" fill="none" stroke-linecap="square"/>
+               <path d="M8 3 L6 7 L9 10 L7 13 M6 7 L3 8" stroke="#ffffff" stroke-width="0.45" fill="none" opacity="0.5"/>`;
+    } else if (stage >= 3) {
+      paths = `<path d="M8 1 L6 6 L10 9 L6 15 M6 6 L1 7 M10 9 L15 8 M6 6 L12 3 M10 9 L13 14 M6 11 L2 13 M4 2 L6 6" stroke="#020617" stroke-width="1.65" fill="none" stroke-linecap="square"/>
+               <path d="M8 1 L6 6 L10 9 L6 15 M1 7 L6 6 L12 3" stroke="#f8fafc" stroke-width="0.5" fill="none" opacity="0.55"/>`;
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 16 16" shape-rendering="crispEdges">${paths}</svg>`;
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+  }
+
+  const CRACK_STAGE_TEXTURES = {
+    0: null, // 0%: Không phủ texture nào hết
+    1: makeCrackStageSvgDataUri(1), // 25%: Vết nứt nhỏ
+    2: makeCrackStageSvgDataUri(2), // 50%: Vết nứt vừa
+    3: makeCrackStageSvgDataUri(3)  // 75%: Vết nứt lớn trước khi sang mức 4 (vỡ block + âm thanh)
+  };
+
   const DEFAULT_TEXTURES = {
     tex_grass_top: { id: 'tex_grass_top', name: 'Cỏ Mặt Trên', color: '#4d9e3f', accent: '#3b7d30', pattern: 'noise', url: makeSvgDataUri('#4d9e3f', '#3b7d30', 'noise') },
     tex_grass_side: { id: 'tex_grass_side', name: 'Cỏ Mặt Bên', color: '#7c5836', accent: '#4d9e3f', pattern: 'grass_side', url: makeSvgDataUri('#7c5836', '#4d9e3f', 'grass_side') },
@@ -66,6 +94,8 @@
 
   global.VZTextures = {
     DEFAULT_TEXTURES,
-    makeSvgDataUri
+    CRACK_STAGE_TEXTURES,
+    makeSvgDataUri,
+    makeCrackStageSvgDataUri
   };
 })(typeof window !== 'undefined' ? window : globalThis);
