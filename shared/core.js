@@ -1,16 +1,38 @@
 // ============================================================================
-// SHARED CORE ENGINE: Voxel Zombie Survival 3D (v1.3.0)
-// Chứa: PRNG theo seed, Mặc định trong code, Delta Storage + Xuất Full JSON
-// Mặc Định cho Admin, Công thức Map theo cấp, Chồng lấn khu vực theo originZ,
-// Độ cao 32 block, Scatter Rules (từ yMin..yMax theo số lượng cố định theo seed),
-// Công trình biến thể (Structures) có thể đè khối không khí (VOID) và lớp móng
-// dưới chân lên khu vực được spawn, Rig chuẩn, XP và Đêm Zombie.
+// SHARED CORE ENGINE: Voxel Zombie Survival 3D (v1.4.0)
+// Nâng cấp:
+// 1. Hệ thống Biến Thể (Variants) đầy đủ trong Code & Admin:
+//    - Mỗi Biến Thể có nhiều loại con (subTypes, VD: Biến thể Cây có 3 loại cây
+//      khác nhau) và tự động XOAY GÓC (0°, 90°, 180°, 270°) dựa theo Seed.
+//    - Biến thể Loại 1 (shaped / Định hình): Sinh ra theo công trình Admin/mặc
+//      định, đè khối không khí (__VOID__) và block móng dưới chân lên khu vực.
+//    - Biến thể Loại 2A (ore_vein / Mạch quặng kiểu Minecraft): Sinh chùm mạch
+//      quặng 3D liên kết từ yMin..yMax theo Seed.
+//    - Biến thể Loại 2B (cave_worm / Hang động): Đục hang động uốn lượn từ trên
+//      mặt đất đi xuống hoặc đi ngang vào sườn núi theo Seed.
+// 2. Quy tắc Khai thác & Công cụ khởi đầu:
+//    - KHÔNG cho đào đất nền (blk_grass, blk_dirt) và đá nền (blk_stone).
+//    - Chỉ cho phép chặt cây (blk_wood, blk_leaves), nhặt Đá Cuội trên mặt đất
+//      (blk_pebble), và đào Quặng (blk_coal_ore, blk_iron_ore, blk_gold_ore).
+//    - Muốn đào Quặng bắt buộc phải cầm Cúp (toolClass: 'pickaxe') chế tạo từ
+//      Gỗ (chặt cây) + Đá Cuội (nhặt trên mặt đất).
+//    - Khởi đầu người chơi được trang bị 1 cây Rìu (itm_starter_axe) để vừa
+//      đánh quái vừa chặt cây.
+// 3. Địa hình Tự Điều Chỉnh Độ Cao Tạo Núi, Nước & Liên Kết Nhiều Khu 8×8:
+//    - Mỗi ô 8×8 là 1 "Khu" (sub-chunk). Nhiều Khu 8×8 liên kết với nhau qua
+//      Voronoi / Macro-Zone theo Seed để tạo nên 1 "Khu Vực" lớn hoặc nhỏ tùy
+//      Seed.
+//    - Các Khu 8×8 tự động nội suy và làm mượt độ cao với các Khu kế tiếp
+//      (height smoothing & max slope clamping) để tạo sườn núi tự nhiên mà Khu
+//      kế tiếp không bị đẩy độ cao quá nhiều hoặc quá thấp đột ngột.
+//    - Có mực nước (Water Level) tự động lấp khối Nước (blk_water) ở các vùng
+//      trũng/hồ/suối.
 // ============================================================================
 (function(global) {
   'use strict';
 
-  const DATA_VERSION = '1.3.0';
-  const MAP_ALGO_VERSION = 'v1.1-deterministic-32h';
+  const DATA_VERSION = '1.4.0';
+  const MAP_ALGO_VERSION = 'v1.4-mountain-water-variants';
   const STORAGE_KEYS = {
     ADMIN_DELTA: 'vz3d_admin_delta_v1',
     WORLDS_INDEX: 'vz3d_worlds_index_v1',
@@ -18,16 +40,12 @@
     ACTIVE_WORLD_ID: 'vz3d_active_world_id_v1'
   };
 
-  // Ký hiệu đặc biệt trong mẫu khu vực / công trình (voxels):
-  // - undefined / không có key: "không đặt gì tại vị trí này" (giữ nguyên tầng dưới)
-  // - "__VOID__": "cố ý xóa khối / làm khối không khí ở vị trí này" (tạo cửa, lối đi, khoảng trống trong nhà)
   const VOID_CELL = '__VOID__';
-
-  // Kích thước chunk / ô khu vực thống nhất (số nguyên) và độ cao tối đa 32 block
-  const CHUNK_SIZE = 8; // 8x8 block mỗi ô khu vực (chunk)
-  const MAX_HEIGHT = 32; // Hỗ trợ độ cao tùy ý tối đa 32 block trong trình vẽ khu vực và thế giới
+  const CHUNK_SIZE = 8; // 1 "Khu" = 8x8 block; nhiều Khu 8x8 liên kết thành 1 "Khu Vực"
+  const MAX_HEIGHT = 32;
   const DEFAULT_W0 = 3;
   const DEFAULT_H0 = 3;
+  const DEFAULT_WATER_LEVEL = 2;
 
   // ==========================================================================
   // 1. DETERMINISTIC SEED & HASH FUNCTIONS (Không dùng Math.random())
@@ -65,7 +83,7 @@
     return (h >>> 0) / 4294967296;
   }
 
-  function smoothNoise2D(seedStr, wx, wz, scale = 12) {
+  function smoothNoise2D(seedStr, wx, wz, scale = 12, tag = 'n2d') {
     const sx = wx / scale;
     const sz = wz / scale;
     const x0 = Math.floor(sx);
@@ -75,25 +93,45 @@
     const u = fx * fx * (3 - 2 * fx);
     const v = fz * fz * (3 - 2 * fz);
 
-    const n00 = coordHashFloat(seedStr, x0, z0, 0, 'n2d');
-    const n10 = coordHashFloat(seedStr, x0 + 1, z0, 0, 'n2d');
-    const n01 = coordHashFloat(seedStr, x0, z0 + 1, 0, 'n2d');
-    const n11 = coordHashFloat(seedStr, x0 + 1, z0 + 1, 0, 'n2d');
+    const n00 = coordHashFloat(seedStr, x0, z0, 0, tag);
+    const n10 = coordHashFloat(seedStr, x0 + 1, z0, 0, tag);
+    const n01 = coordHashFloat(seedStr, x0, z0 + 1, 0, tag);
+    const n11 = coordHashFloat(seedStr, x0 + 1, z0 + 1, tag);
 
     const nx0 = n00 * (1 - u) + n10 * u;
     const nx1 = n01 * (1 - u) + n11 * u;
     return nx0 * (1 - v) + nx1 * v;
   }
 
+  // Xoay tọa độ cục bộ (rx, ry, rz) quanh tâm công trình (width, depth) theo góc 0, 90, 180, 270 độ
+  function rotateVoxelCoord(rx, ry, rz, width, depth, angleDeg) {
+    const a = ((Math.round(angleDeg / 90) * 90) % 360 + 360) % 360;
+    const w = Math.max(1, Number(width) || 3);
+    const d = Math.max(1, Number(depth) || 3);
+    if (a === 90) {
+      return [d - 1 - rz, ry, rx];
+    } else if (a === 180) {
+      return [w - 1 - rx, ry, d - 1 - rz];
+    } else if (a === 270) {
+      return [rz, ry, w - 1 - rx];
+    }
+    return [rx, ry, rz];
+  }
+
   // ==========================================================================
   // 2. TOÀN BỘ NỘI DUNG MẶC ĐỊNH TRONG CODE (DEFAULT DEFINITIONS)
+  // - KHÔNG cho đào đất (blk_grass, blk_dirt) và đá nền (blk_stone): breakable = false!
+  // - Chỉ cho phép chặt cây (blk_wood, blk_leaves), nhặt đá cuội (blk_pebble)
+  //   và dùng Cúp đào Quặng (blk_coal_ore, blk_iron_ore, blk_gold_ore: requiresPickaxe = true).
   // ==========================================================================
   const DEFAULT_BLOCKS = {
     blk_bedrock: {
       id: 'blk_bedrock',
       name: 'Đá Nền Đáy',
+      category: 'terrain',
       solid: true,
       breakable: false,
+      requiresPickaxe: false,
       hardness: 999,
       xpReward: 0,
       dropItem: null,
@@ -105,12 +143,14 @@
     },
     blk_grass: {
       id: 'blk_grass',
-      name: 'Khối Cỏ',
+      name: 'Đất Cỏ Tự Nhiên (Không Đào)',
+      category: 'terrain',
       solid: true,
-      breakable: true,
-      hardness: 1,
-      xpReward: 2,
-      dropItem: 'itm_dirt',
+      breakable: false, // Không cho đào đất
+      requiresPickaxe: false,
+      hardness: 999,
+      xpReward: 0,
+      dropItem: null,
       faces: {
         top: 'tex_grass_top', bottom: 'tex_dirt',
         left: 'tex_grass_side', right: 'tex_grass_side',
@@ -119,12 +159,14 @@
     },
     blk_dirt: {
       id: 'blk_dirt',
-      name: 'Khối Đất',
+      name: 'Đất Nền Núi (Không Đào)',
+      category: 'terrain',
       solid: true,
-      breakable: true,
-      hardness: 1,
-      xpReward: 1,
-      dropItem: 'itm_dirt',
+      breakable: false, // Không cho đào đất
+      requiresPickaxe: false,
+      hardness: 999,
+      xpReward: 0,
+      dropItem: null,
       faces: {
         top: 'tex_dirt', bottom: 'tex_dirt',
         left: 'tex_dirt', right: 'tex_dirt',
@@ -133,23 +175,60 @@
     },
     blk_stone: {
       id: 'blk_stone',
-      name: 'Đá Tự Nhiên',
+      name: 'Đá Nền Núi (Không Đào)',
+      category: 'terrain',
       solid: true,
-      breakable: true,
-      hardness: 2,
-      xpReward: 5,
-      dropItem: 'itm_stone',
+      breakable: false, // Không cho đào đá nền, chỉ nhặt đá cuội hoặc đào quặng
+      requiresPickaxe: false,
+      hardness: 999,
+      xpReward: 0,
+      dropItem: null,
       faces: {
         top: 'tex_stone', bottom: 'tex_stone',
         left: 'tex_stone', right: 'tex_stone',
         front: 'tex_stone', back: 'tex_stone'
       }
     },
+    blk_water: {
+      id: 'blk_water',
+      name: 'Nước Hồ / Suối',
+      category: 'liquid',
+      solid: false, // Đi lội qua được
+      isLiquid: true,
+      breakable: false,
+      requiresPickaxe: false,
+      hardness: 999,
+      xpReward: 0,
+      dropItem: null,
+      faces: {
+        top: 'tex_water', bottom: 'tex_water',
+        left: 'tex_water', right: 'tex_water',
+        front: 'tex_water', back: 'tex_water'
+      }
+    },
+    blk_pebble: {
+      id: 'blk_pebble',
+      name: 'Đá Cuội Trên Mặt Đất (Nhặt Để Chế Cúp)',
+      category: 'forage',
+      solid: true,
+      breakable: true, // Nhặt được ngay bằng tay hoặc Rìu để lấy đá chế Cúp
+      requiresPickaxe: false,
+      hardness: 1,
+      xpReward: 4,
+      dropItem: 'itm_stone',
+      faces: {
+        top: 'tex_pebble', bottom: 'tex_stone',
+        left: 'tex_pebble', right: 'tex_pebble',
+        front: 'tex_pebble', back: 'tex_pebble'
+      }
+    },
     blk_wood: {
       id: 'blk_wood',
-      name: 'Gỗ Thân Cây',
+      name: 'Gỗ Thân Cây (Chặt Bằng Rìu)',
+      category: 'tree',
       solid: true,
       breakable: true,
+      requiresPickaxe: false,
       hardness: 2,
       xpReward: 6,
       dropItem: 'itm_wood',
@@ -162,8 +241,10 @@
     blk_leaves: {
       id: 'blk_leaves',
       name: 'Tán Lá Rừng',
+      category: 'tree',
       solid: true,
       breakable: true,
+      requiresPickaxe: false,
       hardness: 1,
       xpReward: 2,
       dropItem: 'itm_apple',
@@ -175,11 +256,13 @@
     },
     blk_coal_ore: {
       id: 'blk_coal_ore',
-      name: 'Quặng Than Lộ Thiên',
+      name: 'Quặng Than (Cần Cúp Để Đào)',
+      category: 'ore',
       solid: true,
       breakable: true,
+      requiresPickaxe: true, // Bắt buộc phải chế tạo Cúp mới đào được Quặng
       hardness: 3,
-      xpReward: 12,
+      xpReward: 14,
       dropItem: 'itm_coal',
       faces: {
         top: 'tex_coal_ore', bottom: 'tex_coal_ore',
@@ -189,11 +272,13 @@
     },
     blk_iron_ore: {
       id: 'blk_iron_ore',
-      name: 'Quặng Sắt Đồi Cao',
+      name: 'Quặng Sắt (Cần Cúp Để Đào)',
+      category: 'ore',
       solid: true,
       breakable: true,
+      requiresPickaxe: true,
       hardness: 4,
-      xpReward: 18,
+      xpReward: 20,
       dropItem: 'itm_iron',
       faces: {
         top: 'tex_iron_ore', bottom: 'tex_iron_ore',
@@ -203,11 +288,13 @@
     },
     blk_gold_ore: {
       id: 'blk_gold_ore',
-      name: 'Quặng Vàng Hiếm',
+      name: 'Quặng Vàng (Cần Cúp Để Đào)',
+      category: 'ore',
       solid: true,
       breakable: true,
+      requiresPickaxe: true,
       hardness: 5,
-      xpReward: 30,
+      xpReward: 35,
       dropItem: 'itm_gold',
       faces: {
         top: 'tex_gold_ore', bottom: 'tex_gold_ore',
@@ -218,8 +305,10 @@
     blk_plank: {
       id: 'blk_plank',
       name: 'Ván Gỗ Xây Dựng',
+      category: 'building',
       solid: true,
       breakable: true,
+      requiresPickaxe: false,
       hardness: 2,
       xpReward: 0,
       dropItem: 'itm_plank',
@@ -232,9 +321,11 @@
     blk_brick: {
       id: 'blk_brick',
       name: 'Tường Đá Phòng Thủ',
+      category: 'building',
       solid: true,
       breakable: true,
-      hardness: 4,
+      requiresPickaxe: false,
+      hardness: 3,
       xpReward: 0,
       dropItem: 'itm_brick',
       faces: {
@@ -246,8 +337,10 @@
     blk_crate: {
       id: 'blk_crate',
       name: 'Bàn Chế Tạo / Hòm Đồ',
+      category: 'building',
       solid: true,
       breakable: true,
+      requiresPickaxe: false,
       hardness: 2,
       xpReward: 5,
       dropItem: 'itm_crate',
@@ -261,8 +354,10 @@
     blk_lamp: {
       id: 'blk_lamp',
       name: 'Đèn Lồng Trú Ẩn',
+      category: 'building',
       solid: true,
       breakable: true,
+      requiresPickaxe: false,
       hardness: 1,
       xpReward: 3,
       dropItem: 'itm_lamp',
@@ -275,149 +370,244 @@
     }
   };
 
-  // CÔNG TRÌNH BIẾN THỂ MẶC ĐỊNH (STRUCTURES: Cây cổ thụ, Nhà trú ẩn, Tháp canh đá)
-  // Dùng làm biến thể đặt trên khu vực:
-  // - Có thể chứa khối không khí (VOID_CELL) để làm rỗng lòng nhà/cửa đè lên khu vực được spawn.
-  // - Có foundationBlockId (block dưới chân nó) để tự động đè nền móng xuống khu vực bên dưới ngay tại chân công trình.
+  // CÔNG TRÌNH MẪU (STRUCTURES) DÙNG CHO BIẾN THỂ LOẠI 1 (BIẾN THỂ ĐỊNH HÌNH)
+  // Bao gồm 3 loại Cây khác nhau (Cây Sồi Cổ Thụ, Cây Thông Cao, Cây Đa Tán Rộng) có hình dạng bất đối xứng để khi Xoay Góc (0/90/180/270) theo Seed sẽ thấy rõ hướng xoay!
   const DEFAULT_STRUCTURES = {
+    str_tree_oak_1: {
+      id: 'str_tree_oak_1',
+      name: 'Cây Loại 1: Sồi Nhánh Lệch (Xoay Góc Theo Seed)',
+      width: 3,
+      height: 5,
+      depth: 3,
+      foundationBlockId: 'blk_dirt',
+      clearInteriorAir: true,
+      voxels: {
+        '1,0,1': 'blk_wood',
+        '1,1,1': 'blk_wood',
+        '1,2,1': 'blk_wood',
+        '2,1,1': 'blk_wood', // Nhánh cây vươn về hướng +X (khi xoay 0/90/180/270 sẽ đổi hướng)
+        '2,2,1': 'blk_leaves',
+        '1,3,1': 'blk_leaves', '0,2,1': 'blk_leaves', '1,2,0': 'blk_leaves', '1,2,2': 'blk_leaves'
+      }
+    },
+    str_tree_pine_2: {
+      id: 'str_tree_pine_2',
+      name: 'Cây Loại 2: Thông Núi Cao (Xoay Góc Theo Seed)',
+      width: 3,
+      height: 6,
+      depth: 3,
+      foundationBlockId: 'blk_dirt',
+      clearInteriorAir: true,
+      voxels: {
+        '1,0,1': 'blk_wood',
+        '1,1,1': 'blk_wood',
+        '1,2,1': 'blk_wood',
+        '1,3,1': 'blk_wood',
+        '1,2,2': 'blk_wood', // Cành phụ hướng +Z
+        '0,2,1': 'blk_leaves', '2,2,1': 'blk_leaves', '1,2,0': 'blk_leaves',
+        '0,3,1': 'blk_leaves', '2,3,1': 'blk_leaves', '1,3,2': 'blk_leaves',
+        '1,4,1': 'blk_leaves'
+      }
+    },
+    str_tree_banyan_3: {
+      id: 'str_tree_banyan_3',
+      name: 'Cây Loại 3: Cổ Thụ Rễ Khí & Tán Rộng (Xoay Góc Theo Seed)',
+      width: 4,
+      height: 5,
+      depth: 4,
+      foundationBlockId: 'blk_dirt',
+      clearInteriorAir: true,
+      voxels: {
+        '1,0,1': 'blk_wood', '2,0,1': 'blk_wood', // Rễ phụ lệch hướng +X
+        '1,1,1': 'blk_wood',
+        '1,2,1': 'blk_wood', '1,2,2': 'blk_wood',
+        '0,2,1': 'blk_leaves', '2,2,1': 'blk_leaves', '1,2,0': 'blk_leaves', '2,2,2': 'blk_leaves',
+        '1,3,1': 'blk_leaves', '2,3,1': 'blk_leaves', '1,3,2': 'blk_leaves'
+      }
+    },
     str_shelter_cabin: {
       id: 'str_shelter_cabin',
-      name: 'Nhà Trú Ẩn Khởi Đầu (Có Cửa & Móng Đè Khu Vực)',
-      width: 5,
-      height: 4,
-      depth: 5,
-      foundationBlockId: 'blk_brick', // Block dưới chân đè trực tiếp lên mặt đất khu vực nơi spawn
-      clearInteriorAir: true,         // Cho phép khối không khí (__VOID__) bên trong đè xóa cây/đá của khu vực
+      name: 'Nhà Trú Ẩn Khởi Đầu (Có Cửa VOID & Móng Đè Khu Vực)',
+      width: 3,
+      height: 3,
+      depth: 3,
+      foundationBlockId: 'blk_brick',
+      clearInteriorAir: true,
       voxels: {
-        // Sàn & Tường tầng 1 (Y=0 tương đối so với mặt đất tại điểm đặt), lòng nhà là VOID_CELL (khối không khí)
         '0,0,0': 'blk_plank', '1,0,0': 'blk_plank', '2,0,0': 'blk_plank',
         '0,0,1': 'blk_plank', '1,0,1': VOID_CELL,   '2,0,1': 'blk_plank',
-        '0,0,2': 'blk_plank', '1,0,2': VOID_CELL,   '2,0,2': VOID_CELL,
-        // Tầng 2 (Y=1): Cửa ra vào dùng VOID_CELL đè lên khu vực
+        '0,0,2': 'blk_plank', '1,0,2': VOID_CELL,   '2,0,2': 'blk_plank',
         '0,1,0': 'blk_plank', '1,1,0': 'blk_lamp',  '2,1,0': 'blk_plank',
         '0,1,1': 'blk_plank', '1,1,1': VOID_CELL,   '2,1,1': 'blk_plank',
-        '0,1,2': 'blk_plank', '1,1,2': VOID_CELL,   '2,1,2': VOID_CELL,
-        // Mái (Y=2)
+        '0,1,2': 'blk_plank', '1,1,2': VOID_CELL,   '2,1,2': 'blk_plank',
         '0,2,0': 'blk_plank', '1,2,0': 'blk_plank', '2,2,0': 'blk_plank',
         '0,2,1': 'blk_plank', '1,2,1': 'blk_plank', '2,2,1': 'blk_plank',
         '0,2,2': 'blk_plank', '1,2,2': 'blk_plank', '2,2,2': 'blk_plank'
       }
     },
-    str_ancient_oak: {
-      id: 'str_ancient_oak',
-      name: 'Cây Cổ Thụ Biến Thể (Đè Gốc Đất & Xóa Tán Xung Quanh)',
+    str_ore_outcrop: {
+      id: 'str_ore_outcrop',
+      name: 'Mỏm Đá Cuội & Quặng Lộ Thiên',
       width: 3,
-      height: 5,
-      depth: 3,
-      foundationBlockId: 'blk_dirt', // Đè khối đất dưới chân gốc cây lên địa hình khu vực
-      clearInteriorAir: true,
-      voxels: {
-        '0,0,0': VOID_CELL,    '1,0,0': VOID_CELL,  '2,0,0': VOID_CELL,
-        '0,0,1': VOID_CELL,    '1,0,1': 'blk_wood', '2,0,1': VOID_CELL,
-        '0,0,2': VOID_CELL,    '1,0,2': VOID_CELL,  '2,0,2': VOID_CELL,
-        '1,1,1': 'blk_wood',
-        '1,2,1': 'blk_wood',
-        '0,2,1': 'blk_leaves', '2,2,1': 'blk_leaves', '1,2,0': 'blk_leaves', '1,2,2': 'blk_leaves',
-        '1,3,1': 'blk_leaves', '0,3,1': 'blk_leaves', '2,3,1': 'blk_leaves', '1,3,0': 'blk_leaves', '1,3,2': 'blk_leaves'
-      }
-    },
-    str_ore_watchtower: {
-      id: 'str_ore_watchtower',
-      name: 'Trụ Đá Quặng Lộ Thiên (Đè Đá Nền Dưới Chân)',
-      width: 3,
-      height: 4,
+      height: 3,
       depth: 3,
       foundationBlockId: 'blk_stone',
-      clearInteriorAir: true,
+      clearInteriorAir: false,
       voxels: {
-        '0,0,0': 'blk_stone', '1,0,0': 'blk_stone',    '2,0,0': 'blk_stone',
-        '0,0,1': 'blk_stone', '1,0,1': 'blk_iron_ore', '2,0,1': VOID_CELL,
-        '0,0,2': 'blk_stone', '1,0,2': VOID_CELL,      '2,0,2': 'blk_stone',
-        '1,1,1': 'blk_coal_ore',
-        '1,2,1': 'blk_gold_ore'
+        '0,0,0': 'blk_pebble', '1,0,0': 'blk_coal_ore', '2,0,1': 'blk_pebble',
+        '1,1,0': 'blk_iron_ore'
       }
     }
   };
 
-  // ÍT NHẤT 3 KHU VỰC MẶC ĐỊNH (Bổ sung maxHeight tới 32, scatterRules từ yMin..yMax theo số lượng cố định theo seed, và structureVariants)
+  // ==========================================================================
+  // HỆ THỐNG BIẾN THỂ ĐẦY ĐỦ (DEFAULT_VARIANTS)
+  // Có 2 nhóm biến thể chính, mỗi biến thể có NHIỀU LOẠI CON (subTypes) và hỗ trợ XOAY GÓC THEO SEED:
+  // 1. category = 'shaped' (Biến thể 1 - Định hình): Sinh ra theo công trình Admin/mặc định (VD: Cây có 3 loại cây, Nhà trú ẩn...), xoay góc 0/90/180/270 theo Seed, đè khối không khí (__VOID__) hoặc block dưới chân lên khu vực.
+  // 2. category = 'ore_cave' (Biến thể 2 - Mạch Quặng Minecraft & Hang Động):
+  //    - subMode = 'ore_vein': Sinh mạch quặng chùm 3D (Than, Sắt, Vàng, Đá cuội) từ yMin..yMax theo số lượng và kích thước mạch cố định theo Seed.
+  //    - subMode = 'cave_carve': Đục hang động từ trên mặt đất đi xuống ('top_down') hoặc đi ngang vào lòng núi ('horizontal') bằng các đường hầm 3D xoay hướng theo Seed.
+  // ==========================================================================
+  const DEFAULT_VARIANTS = {
+    var_trees_3types: {
+      id: 'var_trees_3types',
+      name: 'Biến Thể 1 (Định Hình): Quần Thể Cây Rừng (3 Loại Cây + Xoay Góc Theo Seed)',
+      category: 'shaped', // Biến thể 1: Định hình từ công trình
+      rotateBySeed: true, // Tự động xoay 0°, 90°, 180°, 270° theo Seed
+      instancesPerChunk: 2,
+      spawnChance: 0.9,
+      subTypes: [
+        { id: 'sub_oak', name: 'Loại 1: Cây Sồi Nhánh Lệch', structureId: 'str_tree_oak_1', weight: 40, foundationBlockId: 'blk_dirt' },
+        { id: 'sub_pine', name: 'Loại 2: Cây Thông Núi Cao', structureId: 'str_tree_pine_2', weight: 35, foundationBlockId: 'blk_dirt' },
+        { id: 'sub_banyan', name: 'Loại 3: Cây Cổ Thụ Rễ Khí', structureId: 'str_tree_banyan_3', weight: 25, foundationBlockId: 'blk_dirt' }
+      ]
+    },
+    var_shelter_buildings: {
+      id: 'var_shelter_buildings',
+      name: 'Biến Thể 1 (Định Hình): Công Trình Trú Ẩn & Mỏm Đá Cuội (Xoay Góc Theo Seed)',
+      category: 'shaped',
+      rotateBySeed: true,
+      instancesPerChunk: 1,
+      spawnChance: 1.0,
+      subTypes: [
+        { id: 'sub_cabin', name: 'Nhà Trú Ẩn (Có Cửa VOID)', structureId: 'str_shelter_cabin', weight: 70, foundationBlockId: 'blk_brick' },
+        { id: 'sub_outcrop', name: 'Mỏm Đá Cuội & Quặng', structureId: 'str_ore_outcrop', weight: 30, foundationBlockId: 'blk_stone' }
+      ]
+    },
+    var_minecraft_ores: {
+      id: 'var_minecraft_ores',
+      name: 'Biến Thể 2A (Mạch Quặng Minecraft): 3 Loại Mạch Quặng Phân Tầng Y Theo Seed',
+      category: 'ore_cave',
+      subMode: 'ore_vein', // Kiểu mạch quặng liên kết chùm như Minecraft
+      rotateBySeed: true,
+      subTypes: [
+        { id: 'vein_coal', name: 'Mạch Quặng Than (Tầng Nông & Mặt Đất)', blockId: 'blk_coal_ore', yMin: 2, yMax: 14, veinsPerChunk: 3, veinSize: 3, weight: 50 },
+        { id: 'vein_iron', name: 'Mạch Quặng Sắt (Sườn Núi & Hang)', blockId: 'blk_iron_ore', yMin: 3, yMax: 18, veinsPerChunk: 2, veinSize: 3, weight: 35 },
+        { id: 'vein_gold', name: 'Mạch Quặng Vàng (Đỉnh Núi Cao & Đáy Sâu)', blockId: 'blk_gold_ore', yMin: 5, yMax: 24, veinsPerChunk: 1, veinSize: 2, weight: 15 }
+      ]
+    },
+    var_mountain_caves: {
+      id: 'var_mountain_caves',
+      name: 'Biến Thể 2B (Hang Động): Hang Từ Mặt Đất Xuống & Hang Đi Ngang Vào Núi',
+      category: 'ore_cave',
+      subMode: 'cave_carve', // Đục hang động từ mặt đất xuống hoặc đi ngang vào núi, làm lộ mạch quặng trong vách hang
+      rotateBySeed: true,
+      spawnChance: 0.75,
+      subTypes: [
+        { id: 'cave_top_down', name: 'Hang Giếng Từ Trên Mặt Đất Xuống', caveDirection: 'top_down', lengthSteps: 6, radius: 1.35, exposeOreBlockId: 'blk_coal_ore', weight: 50 },
+        { id: 'cave_horizontal', name: 'Hang Hầm Đi Ngang Vào Sườn Núi', caveDirection: 'horizontal', lengthSteps: 7, radius: 1.35, exposeOreBlockId: 'blk_iron_ore', weight: 50 }
+      ]
+    }
+  };
+
+  // ÍT NHẤT 3 KHU VỰC MẶC ĐỊNH:
+  // Mỗi ô 8×8 là 1 "Khu" (sub-chunk). Nhiều Khu 8×8 liên kết theo macroClusterScale (Voronoi theo Seed) để tạo nên 1 Khu Vực nhỏ hay lớn tùy Seed, và tự động điều chỉnh độ cao (mountainHeightAmp, smoothingFactor) để tạo núi liền mạch và hồ Nước (waterLevel).
   const DEFAULT_REGIONS = {
     reg_shelter: {
       id: 'reg_shelter',
-      name: 'Vùng Trú Ẩn Khởi Đầu',
+      name: 'Vùng Trú Ẩn Thung Lũng Nước',
       biomeType: 'shelter',
       originZ: 10,
       maxHeight: 32,
-      baseElevation: 2,
+      baseElevation: 3,
+      mountainHeightAmp: 3,       // Biên độ tự nâng độ cao tạo đồi/núi nhẹ
+      heightSmoothFactor: 0.75,   // Hệ số tự điều chỉnh độ cao với Khu 8x8 kế tiếp (0..1) để không bị chênh lệch đột ngột
+      maxStepPerBlock: 1,         // Giới hạn chênh lệch tối đa giữa 2 block kề nhau
+      waterLevel: 2,              // Mực nước hồ/suối tự nhiên
+      macroZoneSizeChunks: 2,     // Số lượng Khu 8x8 liên kết trung bình thành 1 Khu Vực
       treeDensity: 0.14,
-      rockDensity: 0.12,
-      oreDensity: 0.04,
+      pebbleDensity: 0.14,        // Đá cuội rải trên mặt đất để người chơi nhặt chế tạo Cúp
+      oreDensity: 0.05,
       nightFogMultiplier: 1.0,
       nightHazardMultiplier: 0.75,
       neutralSpawnChance: 0.35,
       guaranteedStarterResources: true,
-      description: 'Nơi xuất hiện ban đầu, luôn có sẵn cây gỗ, tảng đá cơ bản, công trình nhà trú ẩn và bàn chế tạo.',
+      description: 'Thung lũng khởi đầu có hồ nước, cây gỗ, nhiều đá cuội trên mặt đất để nhặt chế Cúp và nhà trú ẩn.',
       voxels: {
         '5,1,3': 'blk_crate'
       },
-      // Quy tắc rải khối theo dải Y (từ yMin đến yMax xuất hiện đúng count khối theo random của seed, tải lại map đúng seed vẫn giữ nguyên vị trí & số lượng)
       scatterRules: [
-        { id: 'sc_shelter_coal', blockId: 'blk_coal_ore', yMin: 2, yMax: 3, count: 2 }
+        { id: 'sc_shelter_pebbles', blockId: 'blk_pebble', yMin: 3, yMax: 4, count: 4 }
       ],
-      // Công trình biến thể trên khu vực (cây, nhà...) đè khối không khí hoặc block dưới chân lên khu vực được spawn
       structureVariants: [
         { id: 'sv_shelter_cabin', structureId: 'str_shelter_cabin', countPerChunk: 1, spawnChance: 1.0, fixedLocalX: 2, fixedLocalZ: 2, overrideFoundationBlockId: 'blk_brick' }
-      ]
+      ],
+      attachedVariantIds: ['var_trees_3types', 'var_minecraft_ores']
     },
     reg_wild_forest: {
       id: 'reg_wild_forest',
-      name: 'Rừng Hoang Rậm Rạp',
+      name: 'Rừng Hoang Suối Nguồn (3 Loại Cây Xoay Góc)',
       biomeType: 'forest',
       originZ: 20,
       maxHeight: 32,
-      baseElevation: 2,
-      treeDensity: 0.24,
-      rockDensity: 0.05,
-      oreDensity: 0.02,
+      baseElevation: 3,
+      mountainHeightAmp: 5,
+      heightSmoothFactor: 0.7,
+      maxStepPerBlock: 1,
+      waterLevel: 2,
+      macroZoneSizeChunks: 3,
+      treeDensity: 0.25,
+      pebbleDensity: 0.10,
+      oreDensity: 0.04,
       nightFogMultiplier: 1.45,
       nightHazardMultiplier: 1.1,
       neutralSpawnChance: 0.65,
       guaranteedStarterResources: false,
-      description: 'Nhiều cây cổ thụ và sinh vật trung tính, ít quặng; sương mù dày làm giảm tầm nhìn vào ban đêm.',
-      voxels: {
-        '1,1,1': 'blk_wood', '1,2,1': 'blk_wood', '1,3,1': 'blk_leaves'
-      },
+      description: 'Quần thể nhiều Khu 8×8 liên kết có suối nước, 3 loại cây xoay góc theo Seed và hang nông.',
+      voxels: {},
       scatterRules: [
-        { id: 'sc_forest_wood_pile', blockId: 'blk_wood', yMin: 3, yMax: 4, count: 3 }
+        { id: 'sc_forest_pebble', blockId: 'blk_pebble', yMin: 3, yMax: 6, count: 3 }
       ],
-      structureVariants: [
-        { id: 'sv_forest_oak', structureId: 'str_ancient_oak', countPerChunk: 2, spawnChance: 0.85, overrideFoundationBlockId: 'blk_dirt' }
-      ]
+      structureVariants: [],
+      attachedVariantIds: ['var_trees_3types', 'var_minecraft_ores', 'var_mountain_caves']
     },
     reg_ore_hills: {
       id: 'reg_ore_hills',
-      name: 'Đồi Quặng Lộ Thiên',
+      name: 'Dãy Núi Quặng & Hang Động (Tự Tạo Núi Cao)',
       biomeType: 'ore_hills',
       originZ: 30,
       maxHeight: 32,
-      baseElevation: 3,
-      treeDensity: 0.03,
-      rockDensity: 0.20,
-      oreDensity: 0.15,
+      baseElevation: 5,
+      mountainHeightAmp: 10,      // Tự động đẩy địa hình lên tạo dãy núi cao liên kết qua nhiều Khu 8x8
+      heightSmoothFactor: 0.65,   // Làm mượt sườn núi giữa các Khu kế tiếp
+      maxStepPerBlock: 2,
+      waterLevel: 2,
+      macroZoneSizeChunks: 3,
+      treeDensity: 0.04,
+      pebbleDensity: 0.18,
+      oreDensity: 0.16,
       nightFogMultiplier: 1.15,
       nightHazardMultiplier: 1.5,
       neutralSpawnChance: 0.15,
       guaranteedStarterResources: false,
-      description: 'Địa hình đồi đá cao với các dải quặng phân tầng theo độ cao Y và trụ đá quặng biến thể.',
-      voxels: {
-        '6,1,6': 'blk_stone', '6,2,6': 'blk_coal_ore', '5,1,6': 'blk_iron_ore'
-      },
+      description: 'Nhiều Khu 8×8 liên kết tự nâng độ cao tạo núi lớn, có hang động đi từ mặt đất xuống hoặc đi ngang vào vách núi và nhiều mạch quặng.',
+      voxels: {},
       scatterRules: [
-        { id: 'sc_hills_iron_band', blockId: 'blk_iron_ore', yMin: 2, yMax: 5, count: 4 },
-        { id: 'sc_hills_gold_peak', blockId: 'blk_gold_ore', yMin: 4, yMax: 8, count: 2 }
+        { id: 'sc_hills_iron_band', blockId: 'blk_iron_ore', yMin: 4, yMax: 12, count: 5 },
+        { id: 'sc_hills_gold_peak', blockId: 'blk_gold_ore', yMin: 8, yMax: 18, count: 3 }
       ],
-      structureVariants: [
-        { id: 'sv_hills_tower', structureId: 'str_ore_watchtower', countPerChunk: 1, spawnChance: 0.8, overrideFoundationBlockId: 'blk_stone' }
-      ]
+      structureVariants: [],
+      attachedVariantIds: ['var_minecraft_ores', 'var_mountain_caves', 'var_trees_3types']
     }
   };
 
@@ -443,7 +633,7 @@
         maxHealth: 100,
         health: 100,
         walkSpeed: 4.8,
-        jumpPower: 7.2,
+        jumpPower: 7.5,
         attackDamage: 18,
         attackRange: 3.4,
         faction: 'survivor',
@@ -547,49 +737,75 @@
     }
   };
 
+  // VẬT PHẨM VÀ CÔNG CỤ:
+  // - Khởi đầu: 1 cây Rìu Khởi Đầu (itm_starter_axe, toolClass: 'axe') để vừa đánh quái vừa chặt cây!
+  // - Muốn đào được Quặng: Phải chặt cây lấy Gỗ (itm_wood) + nhặt Đá Cuội trên mặt đất (itm_stone) -> vào Bàn Chế Tạo rèn Cúp Đá (itm_stone_pickaxe, toolClass: 'pickaxe').
   const DEFAULT_ITEMS = {
+    itm_starter_axe: {
+      id: 'itm_starter_axe',
+      name: 'Rìu Khởi Đầu (Chặt Cây & Đánh Quái)',
+      type: 'weapon',
+      toolClass: 'axe',
+      miningPower: 2,
+      damageBonus: 12,
+      icon: '🪓',
+      description: 'Vũ khí khởi đầu dùng để đánh Zombie và chặt cây lấy gỗ. Không đào được quặng (cần chế Cúp).'
+    },
+    itm_stone_pickaxe: {
+      id: 'itm_stone_pickaxe',
+      name: 'Cúp Đá Khai Khoáng (Đào Quặng)',
+      type: 'tool',
+      toolClass: 'pickaxe',
+      miningPower: 3,
+      damageBonus: 8,
+      icon: '⛏️',
+      description: 'Chế tạo từ Gỗ + Đá Cuội nhặt trên mặt đất. Bắt buộc phải cầm Cúp này mới đào được các loại Quặng!'
+    },
     itm_wood_pickaxe: {
       id: 'itm_wood_pickaxe',
-      name: 'Cuốc Chim Khởi Đầu',
+      name: 'Cúp Gỗ Sơ Cấp (Đào Quặng)',
       type: 'tool',
+      toolClass: 'pickaxe',
       miningPower: 2,
       damageBonus: 6,
       icon: '⛏️',
-      description: 'Công cụ khai thác đá, quặng và tự vệ ban đầu.'
+      description: 'Công cụ cúp cơ bản dùng để đào quặng.'
     },
     itm_stone_axe: {
       id: 'itm_stone_axe',
-      name: 'Rìu Đá Sinh Tồn',
+      name: 'Rìu Chiến Đá Nặng',
       type: 'weapon',
+      toolClass: 'axe',
       miningPower: 3,
-      damageBonus: 16,
+      damageBonus: 18,
       icon: '🪓',
-      description: 'Chặt cây nhanh và tăng sát thương cận chiến chống Zombie.'
+      description: 'Chặt cây cực nhanh và tăng sát thương cận chiến chống Zombie.'
     },
     itm_iron_blade: {
       id: 'itm_iron_blade',
       name: 'Kiếm Sắt Chống Zombie',
       type: 'weapon',
-      miningPower: 4,
-      damageBonus: 28,
+      toolClass: 'sword',
+      miningPower: 2,
+      damageBonus: 30,
       icon: '⚔️',
-      description: 'Vũ khí sát thương cao rèn từ quặng sắt.'
+      description: 'Vũ khí sát thương cao rèn từ quặng sắt đào được.'
     },
     itm_wood: {
       id: 'itm_wood',
-      name: 'Khối Gỗ',
+      name: 'Gỗ Thân Cây',
       type: 'block',
       placeBlockId: 'blk_wood',
       icon: '🪵',
-      description: 'Tài nguyên gỗ tự nhiên, dùng để đặt khối hoặc chế tạo ván gỗ.'
+      description: 'Gỗ thu được khi chặt cây, dùng để chế tạo Cúp đào quặng hoặc ván gỗ.'
     },
     itm_stone: {
       id: 'itm_stone',
-      name: 'Khối Đá',
+      name: 'Đá Cuội (Nhặt Trên Mặt Đất)',
       type: 'block',
-      placeBlockId: 'blk_stone',
+      placeBlockId: 'blk_pebble',
       icon: '🪨',
-      description: 'Đá khai thác từ thế giới, dùng để xây tường hoặc rèn rìu đá.'
+      description: 'Đá cuội nhặt trên mặt đất, kết hợp với Gỗ để chế tạo Cúp đào quặng hoặc tường đá.'
     },
     itm_dirt: {
       id: 'itm_dirt',
@@ -597,7 +813,7 @@
       type: 'block',
       placeBlockId: 'blk_dirt',
       icon: '🟫',
-      description: 'Khối đất cơ bản dùng để lấp địa hình.'
+      description: 'Khối đất cơ bản.'
     },
     itm_plank: {
       id: 'itm_plank',
@@ -621,7 +837,7 @@
       type: 'block',
       placeBlockId: 'blk_lamp',
       icon: '🏮',
-      description: 'Thắp sáng khu vực trú ẩn vào ban đêm.'
+      description: 'Thắp sáng khu vực trú ẩn và hang động vào ban đêm.'
     },
     itm_crate: {
       id: 'itm_crate',
@@ -629,11 +845,11 @@
       type: 'block',
       placeBlockId: 'blk_crate',
       icon: '📦',
-      description: 'Nhấn phím E khi đứng gần để chế tạo công cụ và vật phẩm.'
+      description: 'Nhấn phím E hoặc nút Chế Tạo để ghép Cúp đào quặng và vũ khí.'
     },
     itm_coal: {
       id: 'itm_coal',
-      name: 'Than Đá',
+      name: 'Than Đá (Đào Từ Quặng)',
       type: 'material',
       icon: '⚫',
       description: 'Nguyên liệu làm đèn lồng và luyện sắt.'
@@ -650,7 +866,7 @@
       name: 'Quặng Vàng',
       type: 'material',
       icon: '🪙',
-      description: 'Kim loại quý hiếm ở vùng Đồi Quặng.'
+      description: 'Kim loại quý hiếm ở vùng núi quặng và hang sâu.'
     },
     itm_apple: {
       id: 'itm_apple',
@@ -681,51 +897,61 @@
     daylightZombiePolicy: 'burn_despawn',
     xpBaseThreshold: 40,
     xpThresholdGrowth: 30,
-    baseBreakTimeSec: 0.5, // Thời gian nhấn giữ cơ bản để phá khối độ cứng = 1 (0.5s), cộng thêm theo độ cứng
-    hardnessBreakFactorSec: 0.25, // Mỗi điểm độ cứng > 1 cộng thêm 0.25s
+    baseBreakTimeSec: 0.5,
+    hardnessBreakFactorSec: 0.25,
     w0: DEFAULT_W0,
     h0: DEFAULT_H0
   };
 
+  // KHỞI ĐẦU LÀ 1 CÂY RÌU (itm_starter_axe) ĐỂ VỪA ĐÁNH QUÁI VỪA CHẶT CÂY!
   const DEFAULT_STARTER_INVENTORY = [
-    { itemId: 'itm_wood_pickaxe', count: 1 },
-    { itemId: 'itm_plank', count: 12 },
+    { itemId: 'itm_starter_axe', count: 1 },
+    { itemId: 'itm_plank', count: 10 },
     { itemId: 'itm_lamp', count: 2 },
     { itemId: 'itm_apple', count: 3 }
   ];
 
+  // CÔNG THỨC CHẾ TẠO:
+  // Công thức đầu tiên và quan trọng nhất: Chặt cây lấy Gỗ + Nhặt Đá Cuội trên mặt đất -> Chế Tạo Cúp Đá Khai Khoáng (itm_stone_pickaxe) để đào Quặng!
   const DEFAULT_RECIPES = [
     {
+      id: 'rcp_stone_pickaxe',
+      name: '⛏️ Cúp Đá Khai Khoáng (Bắt buộc để đào Quặng)',
+      outputItemId: 'itm_stone_pickaxe',
+      outputCount: 1,
+      cost: [{ itemId: 'itm_wood', count: 2 }, { itemId: 'itm_stone', count: 2 }]
+    },
+    {
       id: 'rcp_planks',
-      name: '4 Ván Gỗ Xây Dựng',
+      name: '🧱 4 Ván Gỗ Xây Dựng',
       outputItemId: 'itm_plank',
       outputCount: 4,
       cost: [{ itemId: 'itm_wood', count: 1 }]
     },
     {
       id: 'rcp_stone_axe',
-      name: 'Rìu Đá Sinh Tồn',
+      name: '🪓 Rìu Chiến Đá Nặng',
       outputItemId: 'itm_stone_axe',
       outputCount: 1,
-      cost: [{ itemId: 'itm_wood', count: 2 }, { itemId: 'itm_stone', count: 2 }]
+      cost: [{ itemId: 'itm_wood', count: 2 }, { itemId: 'itm_stone', count: 3 }]
     },
     {
       id: 'rcp_brick',
-      name: '4 Tường Đá Phòng Thủ',
+      name: '🏰 4 Tường Đá Phòng Thủ',
       outputItemId: 'itm_brick',
       outputCount: 4,
       cost: [{ itemId: 'itm_stone', count: 2 }]
     },
     {
       id: 'rcp_lamp',
-      name: '2 Đèn Lồng Trú Ẩn',
+      name: '🏮 2 Đèn Lồng Trú Ẩn',
       outputItemId: 'itm_lamp',
       outputCount: 2,
       cost: [{ itemId: 'itm_wood', count: 1 }, { itemId: 'itm_coal', count: 1 }]
     },
     {
       id: 'rcp_iron_blade',
-      name: 'Kiếm Sắt Chống Zombie',
+      name: '⚔️ Kiếm Sắt Chống Zombie',
       outputItemId: 'itm_iron_blade',
       outputCount: 1,
       cost: [{ itemId: 'itm_wood', count: 1 }, { itemId: 'itm_iron', count: 2 }]
@@ -760,8 +986,9 @@
       updatedAt: null,
       blocks: {},
       textures: {},
-      regions: {},
       structures: {},
+      variants: {},
+      regions: {},
       regionPlacements: [],
       rigs: {},
       items: {},
@@ -869,6 +1096,7 @@
     const textures = mergeCatalog(defaultTex, delta.textures);
     const blocks = mergeCatalog(DEFAULT_BLOCKS, delta.blocks);
     const structures = mergeCatalog(DEFAULT_STRUCTURES, delta.structures);
+    const variants = mergeCatalog(DEFAULT_VARIANTS, delta.variants);
     const regions = mergeCatalog(DEFAULT_REGIONS, delta.regions);
     const rigs = mergeCatalog(DEFAULT_RIGS, delta.rigs);
     const items = mergeCatalog(DEFAULT_ITEMS, delta.items);
@@ -892,6 +1120,7 @@
       textures,
       blocks,
       structures,
+      variants,
       regions,
       regionPlacements: placements,
       rigs,
@@ -906,6 +1135,7 @@
       blocks: DEFAULT_BLOCKS,
       textures: (global.VZTextures && global.VZTextures.DEFAULT_TEXTURES) || {},
       structures: DEFAULT_STRUCTURES,
+      variants: DEFAULT_VARIANTS,
       regions: DEFAULT_REGIONS,
       rigs: DEFAULT_RIGS,
       items: DEFAULT_ITEMS
@@ -950,10 +1180,8 @@
     return saveAdminDelta(delta);
   }
 
-  // Xuất JSON ĐẦY ĐỦ (Gộp cả Mặc định + Các chỉnh sửa của Admin) để người dùng dùng nâng cấp code mặc định mới!
   function exportAdminFullCatalogJSON() {
     const reg = getEffectiveRegistry();
-    // Không xuất chuỗi SVG data URI dài vào mã code nếu là texture mặc định, giữ gọn sạch để copy vào code
     const cleanTextures = {};
     for (const [k, t] of Object.entries(reg.textures)) {
       cleanTextures[k] = {
@@ -971,10 +1199,11 @@
         version: DATA_VERSION,
         mapAlgoVersion: MAP_ALGO_VERSION,
         exportedAt: new Date().toISOString(),
-        note: 'Bản JSON này gộp toàn bộ cấu hình mặc định VÀ mọi chỉnh sửa của Admin (Blocks, Textures, Regions, ScatterRules, Structures, Rigs, Items, SpawnRules) để bạn dán nâng cấp trực tiếp vào code mặc định. Trong khi đó localStorage vẫn chỉ lưu Delta gọn nhẹ.',
+        note: 'Bản JSON này gộp toàn bộ cấu hình mặc định VÀ mọi chỉnh sửa của Admin (Blocks, Textures, Structures, Variants 1 & 2, Regions, Rigs, Items, SpawnRules) để bạn dán nâng cấp trực tiếp vào code mặc định.',
         DEFAULT_BLOCKS: reg.blocks,
         DEFAULT_TEXTURES: cleanTextures,
         DEFAULT_STRUCTURES: reg.structures,
+        DEFAULT_VARIANTS: reg.variants,
         DEFAULT_REGIONS: reg.regions,
         DEFAULT_REGION_PLACEMENTS: reg.regionPlacements,
         DEFAULT_RIGS: reg.rigs,
@@ -986,7 +1215,6 @@
     );
   }
 
-  // Nhập JSON Full Catalog từ Admin và tự động bóc tách phần khác biệt (Delta) để lưu vào localStorage
   function importAdminFullOrDeltaJSON(jsonStr) {
     let parsed;
     try {
@@ -1001,6 +1229,7 @@
       const categories = [
         ['blocks', parsed.DEFAULT_BLOCKS],
         ['structures', parsed.DEFAULT_STRUCTURES],
+        ['variants', parsed.DEFAULT_VARIANTS],
         ['regions', parsed.DEFAULT_REGIONS],
         ['rigs', parsed.DEFAULT_RIGS],
         ['items', parsed.DEFAULT_ITEMS]
@@ -1119,7 +1348,7 @@
       addedRowsTop,
       addedRowsBottom,
       message:
-        `Lên cấp ${next.level}! Mở rộng map từ ${prev.width}×${prev.height} lên ${next.width}×${next.height} ô khu vực ` +
+        `Lên cấp ${next.level}! Mở rộng map từ ${prev.width}×${prev.height} lên ${next.width}×${next.height} Khu 8×8 ` +
         `(+${addedColsLeft} cột trái, +${addedColsRight} cột phải` +
         (addedRowsTop > 0 || addedRowsBottom > 0
           ? `, +${addedRowsTop} hàng trên, +${addedRowsBottom} hàng dưới).`
@@ -1128,7 +1357,8 @@
   }
 
   // ==========================================================================
-  // 6. PHÂN BỐ KHU VỰC THEO SEED & ƯU TIÊN CHỒNG LẤN (ORIGIN_Z & TIERS)
+  // 6. LIÊN KẾT NHIỀU KHU 8×8 THÀNH 1 KHU VỰC (MACRO-REGION CLUSTERING)
+  //    & TỰ ĐỘNG ĐIỀU CHỈNH ĐỘ CAO TẠO NÚI MƯỢT GIỮA CÁC KHU KẾ TIẾP
   // ==========================================================================
   function compareRegionPriority(a, b) {
     const tierOrder = { base_terrain: 1, seed_template: 2, admin_fixed: 3, player_mod: 4 };
@@ -1143,23 +1373,127 @@
     return ida === idb ? 0 : (ida > idb ? 1 : -1);
   }
 
+  // Liên kết nhiều Khu 8x8 thành 1 Khu Vực (nhỏ hay lớn từ 2..6 Khu tùy theo Seed) bằng lưới Voronoi/Macro-Cell
   function selectBiomeRegionForChunk(seedStr, cx, cz, registry) {
     const regions = registry.regions || DEFAULT_REGIONS;
     if (cx === 0 && cz === 0 && regions.reg_shelter) {
       return regions.reg_shelter;
     }
+    // Đảm bảo ở cấp 1 (3x3 Khu đầu tiên) có đủ cả Rừng Hoang và Núi Quặng
     if (cx === 1 && cz === 0 && regions.reg_wild_forest) return regions.reg_wild_forest;
     if (cx === -1 && cz === 0 && regions.reg_ore_hills) return regions.reg_ore_hills;
 
     const avail = Object.values(regions).filter(r => !r._disabled);
     if (avail.length === 0) return DEFAULT_REGIONS.reg_shelter;
-
-    const h = coordHashFloat(seedStr, cx, cz, 0, 'biome_pick');
     const nonShelter = avail.filter(r => r.id !== 'reg_shelter');
     const pool = nonShelter.length > 0 ? nonShelter : avail;
     pool.sort((a, b) => (a.id > b.id ? 1 : -1));
-    const idx = Math.floor(h * pool.length) % pool.length;
+
+    // Tìm tâm Khu Vực (Macro-Region Voronoi Seed Point) gần nhất để gom nhiều Khu 8x8 liền kề thành 1 Khu Vực lớn hoặc nhỏ tùy Seed
+    const macroScale = 2.5;
+    const gx = Math.floor(cx / macroScale);
+    const gz = Math.floor(cz / macroScale);
+    let bestDistSq = Infinity;
+    let bestMacroHash = 0;
+
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const mx = gx + dx;
+        const mz = gz + dz;
+        const px = (mx + coordHashFloat(seedStr, mx, mz, 11, 'vor_x')) * macroScale;
+        const pz = (mz + coordHashFloat(seedStr, mx, mz, 12, 'vor_z')) * macroScale;
+        const weight = 0.65 + coordHashFloat(seedStr, mx, mz, 13, 'vor_size') * 0.7; // Tạo khu vực nhỏ hay lớn tùy seed
+        const dSq = ((cx - px) * (cx - px) + (cz - pz) * (cz - pz)) * weight;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestMacroHash = coordHashFloat(seedStr, mx, mz, 14, 'vor_biome');
+        }
+      }
+    }
+
+    const idx = Math.floor(bestMacroHash * pool.length) % pool.length;
     return pool[idx];
+  }
+
+  // Tính độ cao mục tiêu (Target Anchor Elevation) tại tâm của một Khu (cx, cz)
+  function getRawChunkTargetElevation(seedStr, cx, cz, registry) {
+    if (cx === 0 && cz === 0) return 3.0; // Vùng trú ẩn trung tâm bằng phẳng, thuận lợi khởi đầu
+    const biome = selectBiomeRegionForChunk(seedStr, cx, cz, registry);
+    const baseElev = Number(biome.baseElevation) || 3;
+    const mountainAmp = Number(biome.mountainHeightAmp) !== undefined
+      ? Number(biome.mountainHeightAmp)
+      : (biome.biomeType === 'ore_hills' ? 9 : 4);
+
+    // Đỉnh núi tự nhiên dựa trên noise quy mô vùng
+    const ridgeNoise = smoothNoise2D(seedStr, cx * CHUNK_SIZE + 4, cz * CHUNK_SIZE + 4, 16, 'mtn_ridge');
+    const peakBoost = coordHashFloat(seedStr, cx, cz, 0, 'mtn_peak') > 0.65 ? mountainAmp * 0.4 : 0;
+    return baseElev + ridgeNoise * mountainAmp + peakBoost;
+  }
+
+  // Làm mượt và giới hạn chênh lệch độ cao giữa Khu (cx, cz) và 4 Khu kế tiếp xung quanh
+  // Giúp các Khu tự động điều chỉnh độ cao để tạo núi liền mạch mà Khu kế tiếp không bị đẩy quá cao hoặc quá thấp!
+  function getSmoothedChunkElevation(seedStr, cx, cz, registry) {
+    if (cx === 0 && cz === 0) return 3.0;
+    const selfRaw = getRawChunkTargetElevation(seedStr, cx, cz, registry);
+    const n1 = getRawChunkTargetElevation(seedStr, cx + 1, cz, registry);
+    const n2 = getRawChunkTargetElevation(seedStr, cx - 1, cz, registry);
+    const n3 = getRawChunkTargetElevation(seedStr, cx, cz + 1, registry);
+    const n4 = getRawChunkTargetElevation(seedStr, cx, cz - 1, registry);
+    const neighborAvg = (n1 + n2 + n3 + n4) * 0.25;
+
+    const biome = selectBiomeRegionForChunk(seedStr, cx, cz, registry);
+    const smoothFactor = biome.heightSmoothFactor !== undefined ? Number(biome.heightSmoothFactor) : 0.68;
+
+    // Pha trộn giữa độ cao gốc và trung bình các Khu lân cận, đồng thời kẹp biên độ chênh lệch tối đa mỗi Khu là +-4 block
+    const blended = selfRaw * (1 - smoothFactor * 0.5) + neighborAvg * (smoothFactor * 0.5);
+    const maxDeltaFromNeighbors = 4.0;
+    return Math.max(
+      neighborAvg - maxDeltaFromNeighbors,
+      Math.min(neighborAvg + maxDeltaFromNeighbors, blended)
+    );
+  }
+
+  // Nội suy song tuyến tính (Bilinear Interpolation) độ cao từ 4 góc Khu 8x8 + nhiễu chi tiết tạo sườn núi liên kết mượt mà
+  function computeSeamlessSurfaceHeightAt(seedStr, wx, wz, biome, maxRegH, registry) {
+    const cx = Math.floor(wx / CHUNK_SIZE);
+    const cz = Math.floor(wz / CHUNK_SIZE);
+    const lx = ((wx % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+    const lz = ((wz % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+
+    // Khu trung tâm nhà trú ẩn (0,0) giữ mặt bằng phẳng ở trung tâm nhưng vẫn có bờ hồ nước nhỏ ở góc
+    if (cx === 0 && cz === 0 && lx >= 1 && lx <= 5 && lz >= 1 && lz <= 5) {
+      return 3;
+    }
+
+    // Lấy độ cao đã làm mượt tại 4 đỉnh góc của Khu (cx, cz) bằng trung bình của 4 Khu giao tại mỗi góc
+    function cornerElev(cornerX, cornerZ) {
+      const e00 = getSmoothedChunkElevation(seedStr, cornerX - 1, cornerZ - 1, registry);
+      const e10 = getSmoothedChunkElevation(seedStr, cornerX, cornerZ - 1, registry);
+      const e01 = getSmoothedChunkElevation(seedStr, cornerX - 1, cornerZ, registry);
+      const e11 = getSmoothedChunkElevation(seedStr, cornerX, cornerZ, registry);
+      return (e00 + e10 + e01 + e11) * 0.25;
+    }
+
+    const c00 = cornerElev(cx, cz);
+    const c10 = cornerElev(cx + 1, cz);
+    const c01 = cornerElev(cx, cz + 1);
+    const c11 = cornerElev(cx + 1, cz + 1);
+
+    const tx = (lx + 0.5) / CHUNK_SIZE;
+    const tz = (lz + 0.5) / CHUNK_SIZE;
+    const ux = tx * tx * (3 - 2 * tx);
+    const uz = tz * tz * (3 - 2 * tz);
+
+    const interpBase =
+      c00 * (1 - ux) * (1 - uz) +
+      c10 * ux * (1 - uz) +
+      c01 * (1 - ux) * uz +
+      c11 * ux * uz;
+
+    // Nhiễu địa hình chi tiết tạo đỉnh núi hoặc lòng hồ nước
+    const detailNoise = (smoothNoise2D(seedStr, wx, wz, 7, 'mtn_detail') - 0.42) * 3.2;
+    const rawY = Math.round(interpBase + detailNoise);
+    return Math.max(1, Math.min(maxRegH - 6, rawY));
   }
 
   function getOverlappingRegionsForChunk(seedStr, cx, cz, registry) {
@@ -1266,11 +1600,21 @@
   }
 
   // ==========================================================================
-  // 7. QUY TẮC SCATTER THEO DẢI Y & ĐẶT CÔNG TRÌNH BIẾN THỂ (STRUCTURES)
+  // 7. THỰC THI HỆ THỐNG BIẾN THỂ (BIẾN THỂ 1 ĐỊNH HÌNH + XOAY GÓC THEO SEED,
+  //    BIẾN THỂ 2A MẠCH QUẶNG MINECRAFT, BIẾN THỂ 2B HANG ĐỘNG TỪ MẶT ĐẤT XUỐNG / NGANG VÀO)
   // ==========================================================================
-  // Rải đúng `rule.count` khối `rule.blockId` trong dải Y từ `yMin` đến `yMax`
-  // bằng thuật toán xáo trộn Fisher-Yates dùng PRNG theo (seed + cx + cz + ruleId).
-  // Đảm bảo khi tải lại map đúng seed đó vẫn ra chính xác số lượng đó và đúng từng tọa độ!
+  function pickWeightedSubType(subTypes, rng) {
+    if (!Array.isArray(subTypes) || subTypes.length === 0) return null;
+    let totalW = 0;
+    for (const st of subTypes) totalW += Math.max(1, Number(st.weight) || 10);
+    let roll = rng() * totalW;
+    for (const st of subTypes) {
+      roll -= Math.max(1, Number(st.weight) || 10);
+      if (roll <= 0) return st;
+    }
+    return subTypes[subTypes.length - 1];
+  }
+
   function generateDeterministicScatterPositions(seedStr, cx, cz, regionId, ruleIndex, rule, maxRegionH = MAX_HEIGHT) {
     const yMin = Math.max(1, Math.min(maxRegionH - 1, Math.floor(Number(rule.yMin) || 1)));
     const yMax = Math.max(yMin, Math.min(maxRegionH - 1, Math.floor(Number(rule.yMax) || yMin)));
@@ -1289,7 +1633,6 @@
     const take = Math.min(count, candidates.length);
     const rng = createSeededRNG(seedStr, `scatter|${cx}|${cz}|${regionId}|${rule.id || ruleIndex}|${rule.blockId}|${yMin}-${yMax}`);
 
-    // Partial Fisher-Yates shuffle cho đúng `take` phần tử đầu tiên
     for (let i = 0; i < take; i++) {
       const j = i + Math.floor(rng() * (candidates.length - i));
       const tmp = candidates[i];
@@ -1305,9 +1648,78 @@
     }));
   }
 
-  // Áp dụng Công Trình Biến Thể (Structure Variant: Cây cổ thụ, Nhà trú ẩn, Tháp canh...) lên khu vực:
-  // - Công trình có thể làm khối không khí (VOID_CELL) đè xóa khối của khu vực mà nó được spawn ra.
-  // - Công trình có thể đặt block dưới chân nó (foundationBlockId) đè thẳng lên lớp đất/đá mặt đất của khu vực bên dưới!
+  // Đặt 1 công trình có hỗ trợ XOAY GÓC (0°, 90°, 180°, 270°) theo Seed, đè khối không khí (VOID_CELL) và block dưới chân
+  function stampStructureWithRotation(structDef, baseLx, baseLz, angleDeg, foundationBlk, anchorSurfY, surfaceHeights, wxStart, wzStart, maxRegH, biomeId, dominantOriginZ, blocks, metaTag = '') {
+    const sw = Math.max(1, Number(structDef.width) || 3);
+    const sd = Math.max(1, Number(structDef.depth) || 3);
+    const rotW = (angleDeg === 90 || angleDeg === 270) ? sd : sw;
+    const rotD = (angleDeg === 90 || angleDeg === 270) ? sw : sd;
+
+    // 1. Đè block dưới chân công trình (foundationBlk) lên địa hình khu vực
+    if (foundationBlk) {
+      for (let dx = 0; dx < rotW; dx++) {
+        for (let dz = 0; dz < rotD; dz++) {
+          const lx = baseLx + dx;
+          const lz = baseLz + dz;
+          if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) continue;
+          const wx = wxStart + lx;
+          const wz = wzStart + lz;
+          const localSurfY = surfaceHeights[`${lx},${lz}`] || anchorSurfY;
+          const minY = Math.min(localSurfY, anchorSurfY);
+          const maxY = Math.max(localSurfY, anchorSurfY);
+          for (let fy = Math.max(1, minY); fy <= Math.min(maxRegH - 1, maxY); fy++) {
+            const fKey = `${wx},${fy},${wz}`;
+            if (blocks.get(fKey)?.blockId === 'blk_water') continue;
+            if (foundationBlk === VOID_CELL) {
+              blocks.delete(fKey);
+            } else {
+              blocks.set(fKey, {
+                blockId: foundationBlk,
+                naturalResource: foundationBlk !== 'blk_dirt' && foundationBlk !== 'blk_stone' && foundationBlk !== 'blk_grass',
+                sourceRegionId: biomeId,
+                sourceStructureId: structDef.id,
+                rotationDeg: angleDeg,
+                originZ: dominantOriginZ
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Đặt các khối của công trình sau khi đã xoay góc (angleDeg: 0, 90, 180, 270)
+    for (const [relCoord, val] of Object.entries(structDef.voxels || {})) {
+      if (val === undefined || val === null || val === '') continue;
+      const [rx, ry, rz] = relCoord.split(',').map(Number);
+      if ([rx, ry, rz].some(Number.isNaN)) continue;
+
+      const [rotX, rotY, rotZ] = rotateVoxelCoord(rx, ry, rz, sw, sd, angleDeg);
+      const lx = baseLx + rotX;
+      const lz = baseLz + rotZ;
+      const wy = anchorSurfY + 1 + rotY;
+      if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) continue;
+      if (wy <= 0 || wy >= maxRegH) continue;
+
+      const wx = wxStart + lx;
+      const wz = wzStart + lz;
+      const wKey = `${wx},${wy},${wz}`;
+
+      if (val === VOID_CELL) {
+        blocks.delete(wKey);
+      } else {
+        blocks.set(wKey, {
+          blockId: val,
+          naturalResource: true,
+          sourceRegionId: biomeId,
+          sourceStructureId: structDef.id,
+          variantMeta: metaTag,
+          rotationDeg: angleDeg,
+          originZ: dominantOriginZ
+        });
+      }
+    }
+  }
+
   function applyStructureVariantsToChunk(seedStr, cx, cz, biome, dominantOriginZ, surfaceHeights, blocks, registry) {
     const variants = Array.isArray(biome.structureVariants) ? biome.structureVariants : [];
     const structuresCatalog = (registry && registry.structures) || DEFAULT_STRUCTURES;
@@ -1328,6 +1740,11 @@
         const rng = createSeededRNG(seedStr, `struct|${cx}|${cz}|${biome.id}|${sv.id || vIdx}|${inst}`);
         if (rng() > chance) continue;
 
+        const angles = [0, 90, 180, 270];
+        const angleDeg = (cx === 0 && cz === 0 && sv.fixedLocalX !== undefined)
+          ? 0
+          : angles[Math.floor(rng() * 4) % 4];
+
         const sw = Math.max(1, Number(structDef.width) || 3);
         const sd = Math.max(1, Number(structDef.depth) || 3);
         const maxAnchorX = Math.max(0, CHUNK_SIZE - sw);
@@ -1340,68 +1757,198 @@
           ? Math.max(0, Math.min(maxAnchorZ, Number(sv.fixedLocalZ)))
           : Math.floor(rng() * (maxAnchorZ + 1));
 
-        const anchorSurfY = surfaceHeights[`${baseLx},${baseLz}`] || 2;
+        const anchorSurfY = surfaceHeights[`${baseLx},${baseLz}`] || 3;
         const foundationBlk = sv.overrideFoundationBlockId !== undefined
           ? sv.overrideFoundationBlockId
           : structDef.foundationBlockId;
 
-        // 1. Đè block dưới chân công trình (foundationBlockId) lên khu vực tại toàn bộ chân đế (footprint) của công trình
-        if (foundationBlk) {
-          for (let dx = 0; dx < sw; dx++) {
-            for (let dz = 0; dz < sd; dz++) {
-              const lx = baseLx + dx;
-              const lz = baseLz + dz;
-              if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) continue;
-              const wx = wxStart + lx;
-              const wz = wzStart + lz;
-              const localSurfY = surfaceHeights[`${lx},${lz}`] || anchorSurfY;
-              const minY = Math.min(localSurfY, anchorSurfY);
-              const maxY = Math.max(localSurfY, anchorSurfY);
-              for (let fy = Math.max(1, minY); fy <= Math.min(maxRegH - 1, maxY); fy++) {
-                const fKey = `${wx},${fy},${wz}`;
-                if (foundationBlk === VOID_CELL) {
-                  blocks.delete(fKey);
-                } else {
-                  blocks.set(fKey, {
-                    blockId: foundationBlk,
+        stampStructureWithRotation(
+          structDef, baseLx, baseLz, angleDeg, foundationBlk,
+          anchorSurfY, surfaceHeights, wxStart, wzStart, maxRegH,
+          biome.id, dominantOriginZ, blocks, `struct_var:${sv.id || vIdx}`
+        );
+      }
+    }
+  }
+
+  // Thực thi toàn bộ các Biến Thể Đa Loại (DEFAULT_VARIANTS + Admin Custom Variants) gắn với khu vực:
+  // - Biến thể 1 (shaped): Chọn ngẫu nhiên theo trọng số 1 trong nhiều loại con (VD: 1 trong 3 loại Cây) và xoay góc 0/90/180/270 dựa theo Seed!
+  // - Biến thể 2A (ore_vein): Sinh chùm mạch quặng 3D kiểu Minecraft theo Seed.
+  // - Biến thể 2B (cave_carve): Đục hang động từ trên mặt đất xuống ('top_down') hoặc đi ngang vào núi ('horizontal') theo hướng xoay từ Seed!
+  function applyRegionVariantsToChunk(seedStr, cx, cz, biome, dominantOriginZ, surfaceHeights, blocks, registry) {
+    const attachedIds = Array.isArray(biome.attachedVariantIds)
+      ? biome.attachedVariantIds
+      : ['var_trees_3types', 'var_minecraft_ores'];
+    const variantsCatalog = (registry && registry.variants) || DEFAULT_VARIANTS;
+    const structuresCatalog = (registry && registry.structures) || DEFAULT_STRUCTURES;
+    const wxStart = cx * CHUNK_SIZE;
+    const wzStart = cz * CHUNK_SIZE;
+    const maxRegH = Math.min(MAX_HEIGHT, Number(biome.maxHeight) || MAX_HEIGHT);
+    const waterLevel = biome.waterLevel !== undefined ? Number(biome.waterLevel) : DEFAULT_WATER_LEVEL;
+
+    for (let aIdx = 0; aIdx < attachedIds.length; aIdx++) {
+      const varId = attachedIds[aIdx];
+      const varDef = variantsCatalog[varId];
+      if (!varDef || varDef._disabled) continue;
+
+      // ----------------------------------------------------------------------
+      // LOẠI 1: BIẾN THỂ ĐỊNH HÌNH ĐA LOẠI + XOAY GÓC THEO SEED (VD: 3 loại Cây)
+      // ----------------------------------------------------------------------
+      if (varDef.category === 'shaped') {
+        const instances = Math.max(1, Math.min(6, Number(varDef.instancesPerChunk) || 2));
+        const chance = varDef.spawnChance !== undefined ? Number(varDef.spawnChance) : 0.85;
+
+        for (let i = 0; i < instances; i++) {
+          const rng = createSeededRNG(seedStr, `var_shaped|${cx}|${cz}|${biome.id}|${varDef.id}|${i}`);
+          if (rng() > chance) continue;
+
+          const chosenSub = pickWeightedSubType(varDef.subTypes, rng);
+          if (!chosenSub || !chosenSub.structureId) continue;
+          const structDef = structuresCatalog[chosenSub.structureId];
+          if (!structDef) continue;
+
+          const angles = [0, 90, 180, 270];
+          const angleDeg = varDef.rotateBySeed !== false ? angles[Math.floor(rng() * 4) % 4] : 0;
+
+          const sw = Math.max(1, Number(structDef.width) || 3);
+          const sd = Math.max(1, Number(structDef.depth) || 3);
+          const baseLx = Math.floor(rng() * Math.max(1, CHUNK_SIZE - sw));
+          const baseLz = Math.floor(rng() * Math.max(1, CHUNK_SIZE - sd));
+
+          // Tránh đặt đè lên nhà trú ẩn ở trung tâm chunk (0,0)
+          if (cx === 0 && cz === 0 && baseLx >= 1 && baseLx <= 5 && baseLz >= 1 && baseLz <= 5) continue;
+
+          const anchorSurfY = surfaceHeights[`${baseLx},${baseLz}`] || 3;
+          // Không mọc cây dưới mặt hồ nước
+          if (anchorSurfY <= waterLevel && blocks.get(`${wxStart + baseLx},${waterLevel},${wzStart + baseLz}`)?.blockId === 'blk_water') {
+            continue;
+          }
+
+          const foundationBlk = chosenSub.foundationBlockId || structDef.foundationBlockId;
+          stampStructureWithRotation(
+            structDef, baseLx, baseLz, angleDeg, foundationBlk,
+            anchorSurfY, surfaceHeights, wxStart, wzStart, maxRegH,
+            biome.id, dominantOriginZ, blocks, `${varDef.id}:${chosenSub.id}:rot${angleDeg}`
+          );
+        }
+      }
+
+      // ----------------------------------------------------------------------
+      // LOẠI 2A: BIẾN THỂ MẠCH QUẶNG KIỂU MINECRAFT (ORE VEIN CLUSTER 3D)
+      // ----------------------------------------------------------------------
+      else if (varDef.category === 'ore_cave' && varDef.subMode === 'ore_vein') {
+        const subTypes = Array.isArray(varDef.subTypes) ? varDef.subTypes : [];
+        for (let sIdx = 0; sIdx < subTypes.length; sIdx++) {
+          const st = subTypes[sIdx];
+          if (!st || !st.blockId) continue;
+          const veinsCount = Math.max(1, Math.min(8, Number(st.veinsPerChunk) || 2));
+          const veinSize = Math.max(1, Math.min(6, Number(st.veinSize) || 3));
+          const yMin = Math.max(1, Math.min(maxRegH - 2, Number(st.yMin) || 2));
+          const yMax = Math.max(yMin, Math.min(maxRegH - 2, Number(st.yMax) || 12));
+
+          for (let v = 0; v < veinsCount; v++) {
+            const rng = createSeededRNG(seedStr, `var_vein|${cx}|${cz}|${biome.id}|${varDef.id}|${st.id || sIdx}|${v}`);
+            let curLx = Math.floor(rng() * CHUNK_SIZE);
+            let curLz = Math.floor(rng() * CHUNK_SIZE);
+            const surfAtVein = surfaceHeights[`${curLx},${curLz}`] || 3;
+            // Mạch quặng có thể nằm trong lòng núi hoặc lộ thiên ngay trên sườn núi
+            const maxAllowedY = Math.min(yMax, surfAtVein + 1);
+            const minAllowedY = Math.min(yMin, maxAllowedY);
+            let curY = minAllowedY + Math.floor(rng() * Math.max(1, maxAllowedY - minAllowedY + 1));
+
+            // Xoay hướng phát triển của mạch quặng theo Seed
+            const dirs = [
+              [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [0, -1, 0]
+            ];
+
+            for (let step = 0; step < veinSize; step++) {
+              if (curLx >= 0 && curLx < CHUNK_SIZE && curLz >= 0 && curLz < CHUNK_SIZE && curY >= 1 && curY < maxRegH) {
+                // Không đè lên nhà trú ẩn ở giữa chunk (0,0)
+                if (!(cx === 0 && cz === 0 && curLx >= 2 && curLx <= 4 && curLz >= 2 && curLz <= 4)) {
+                  const wx = wxStart + curLx;
+                  const wz = wzStart + curLz;
+                  blocks.set(`${wx},${curY},${wz}`, {
+                    blockId: st.blockId,
                     naturalResource: true,
                     sourceRegionId: biome.id,
-                    sourceStructureId: structDef.id,
+                    variantMeta: `${varDef.id}:${st.id}`,
                     originZ: dominantOriginZ
                   });
                 }
               }
+              const d = dirs[Math.floor(rng() * dirs.length)];
+              curLx += d[0];
+              curY = Math.max(1, Math.min(maxAllowedY, curY + d[1]));
+              curLz += d[2];
             }
           }
         }
+      }
 
-        // 2. Đặt các khối và khối không khí (VOID_CELL) của công trình đè lên khu vực
-        for (const [relCoord, val] of Object.entries(structDef.voxels)) {
-          if (val === undefined || val === null || val === '') continue;
-          const [rx, ry, rz] = relCoord.split(',').map(Number);
-          if ([rx, ry, rz].some(Number.isNaN)) continue;
+      // ----------------------------------------------------------------------
+      // LOẠI 2B: BIẾN THỂ HANG ĐỘNG (TỪ MẶT ĐẤT ĐI XUỐNG HOẶC ĐI NGANG VÀO NÚI)
+      // ----------------------------------------------------------------------
+      else if (varDef.category === 'ore_cave' && varDef.subMode === 'cave_carve') {
+        const rng = createSeededRNG(seedStr, `var_cave|${cx}|${cz}|${biome.id}|${varDef.id}`);
+        const chance = varDef.spawnChance !== undefined ? Number(varDef.spawnChance) : 0.75;
+        if (rng() > chance) continue;
+        // Không đục hang ngay dưới sàn nhà trú ẩn chính tại (0,0)
+        const chosenCave = pickWeightedSubType(varDef.subTypes, rng);
+        if (!chosenCave) continue;
 
-          const lx = baseLx + rx;
-          const lz = baseLz + rz;
-          const wy = anchorSurfY + 1 + ry;
-          if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) continue;
-          if (wy <= 0 || wy >= maxRegH) continue;
+        const angles = [0, 90, 180, 270];
+        const angleDeg = angles[Math.floor(rng() * 4) % 4];
+        const radRad = (angleDeg * Math.PI) / 180;
+        const dirX = Math.round(Math.cos(radRad));
+        const dirZ = Math.round(Math.sin(radRad));
 
-          const wx = wxStart + lx;
-          const wz = wzStart + lz;
-          const wKey = `${wx},${wy},${wz}`;
+        let cLx = cx === 0 && cz === 0 ? 6 : (2 + Math.floor(rng() * 4));
+        let cLz = cx === 0 && cz === 0 ? 6 : (2 + Math.floor(rng() * 4));
+        const startSurfY = surfaceHeights[`${cLx},${cLz}`] || 4;
+        let cY = chosenCave.caveDirection === 'horizontal'
+          ? Math.max(2, startSurfY - 1) // Đi ngang vào sườn núi
+          : startSurfY;                // Từ trên mặt đất đi xiên xuống lòng đất
 
-          if (val === VOID_CELL) {
-            // Khối không khí của công trình đè xóa mọi khối cây/đá/địa hình của khu vực tại vị trí này!
-            blocks.delete(wKey);
-          } else {
-            blocks.set(wKey, {
-              blockId: val,
+        const steps = Math.max(3, Math.min(10, Number(chosenCave.lengthSteps) || 6));
+        const exposeOre = chosenCave.exposeOreBlockId || 'blk_coal_ore';
+
+        for (let s = 0; s < steps; s++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = 0; dy <= 1; dy++) {
+              for (let dz = -1; dz <= 1; dz++) {
+                if (Math.abs(dx) + Math.abs(dz) > 1) continue;
+                const tx = cLx + dx;
+                const ty = cY + dy;
+                const tz = cLz + dz;
+                if (tx < 0 || tx >= CHUNK_SIZE || tz < 0 || tz >= CHUNK_SIZE || ty <= 1 || ty >= maxRegH) continue;
+                if (cx === 0 && cz === 0 && tx >= 2 && tx <= 4 && tz >= 2 && tz <= 4) continue;
+                const wx = wxStart + tx;
+                const wz = wzStart + tz;
+                // Đục rỗng lòng hang động (xóa đất/đá để người chơi đi từ mặt đất xuống hoặc đi ngang vào)
+                blocks.delete(`${wx},${ty},${wz}`);
+              }
+            }
+          }
+          // Đặt mạch quặng lộ ra bên vách hang để người chơi cầm Cúp vào hang đào quặng!
+          const wallLx = Math.max(0, Math.min(CHUNK_SIZE - 1, cLx + (dirZ !== 0 ? 1 : 0)));
+          const wallLz = Math.max(0, Math.min(CHUNK_SIZE - 1, cLz + (dirX !== 0 ? 1 : 0)));
+          if (cY >= 1 && cY < maxRegH) {
+            blocks.set(`${wxStart + wallLx},${cY},${wzStart + wallLz}`, {
+              blockId: exposeOre,
               naturalResource: true,
               sourceRegionId: biome.id,
-              sourceStructureId: structDef.id,
+              variantMeta: `${varDef.id}:${chosenCave.id}:cave_wall_ore`,
               originZ: dominantOriginZ
             });
+          }
+
+          cLx = Math.max(1, Math.min(CHUNK_SIZE - 2, cLx + dirX));
+          cLz = Math.max(1, Math.min(CHUNK_SIZE - 2, cLz + dirZ));
+          if (chosenCave.caveDirection === 'top_down') {
+            cY = Math.max(1, cY - 1);
+          } else {
+            // Đi ngang vào lòng núi
+            if (s % 2 === 1) cY = Math.max(1, cY - 1);
           }
         }
       }
@@ -1409,7 +1956,7 @@
   }
 
   // ==========================================================================
-  // 8. SINH ĐỊA HÌNH CHUNK TỪ SEED + ÁP DỤNG SCATTER, STRUCTURES & THAY ĐỔI ĐÃ LƯU
+  // 8. SINH ĐỊA HÌNH KHU 8×8 TỪ SEED (TỰ ĐIỀU CHỈNH ĐỘ CAO NÚI + HỒ NƯỚC + BIẾN THỂ)
   // ==========================================================================
   function generateChunkData(seedStr, cx, cz, registry, worldSave = null) {
     const layers = getOverlappingRegionsForChunk(seedStr, cx, cz, registry);
@@ -1421,6 +1968,7 @@
     };
     const biome = dominantLayer.region || DEFAULT_REGIONS.reg_shelter;
     const maxRegH = Math.min(MAX_HEIGHT, Math.max(4, Number(biome.maxHeight) || MAX_HEIGHT));
+    const waterLevel = biome.waterLevel !== undefined ? Number(biome.waterLevel) : DEFAULT_WATER_LEVEL;
 
     const blocks = new Map();
     const surfaceHeights = {};
@@ -1430,19 +1978,13 @@
     const playerMods = (worldSave && worldSave.playerMods) || {};
     const harvestedMap = (worldSave && worldSave.harvestedResources) || {};
 
-    // Bước 1: Tạo địa hình nền (Tầng 1 - base_terrain)
+    // Bước 1: Tạo địa hình tự động điều chỉnh độ cao tạo núi mượt giữa các Khu 8x8 + Lấp Nước (blk_water) ở vùng trũng
     for (let lx = 0; lx < CHUNK_SIZE; lx++) {
       for (let lz = 0; lz < CHUNK_SIZE; lz++) {
         const wx = wxStart + lx;
         const wz = wzStart + lz;
 
-        const n = smoothNoise2D(seedStr, wx, wz, 10);
-        const baseElev = Number(biome.baseElevation) || 2;
-        const hillAmp = biome.biomeType === 'ore_hills' ? 3 : 2;
-        let surfY = Math.max(1, Math.min(maxRegH - 6, Math.floor(baseElev + n * hillAmp)));
-        if (cx === 0 && cz === 0 && lx >= 1 && lx <= 6 && lz >= 1 && lz <= 6) {
-          surfY = 2;
-        }
+        const surfY = computeSeamlessSurfaceHeightAt(seedStr, wx, wz, biome, maxRegH, registry);
         surfaceHeights[`${lx},${lz}`] = surfY;
 
         blocks.set(`${wx},0,${wz}`, {
@@ -1455,7 +1997,13 @@
         for (let y = 1; y <= surfY; y++) {
           let bId = 'blk_dirt';
           if (y === surfY) {
-            bId = biome.biomeType === 'ore_hills' && surfY >= 4 ? 'blk_stone' : 'blk_grass';
+            if (surfY >= 7 || (biome.biomeType === 'ore_hills' && surfY >= 5)) {
+              bId = 'blk_stone'; // Sườn núi đá cao
+            } else if (surfY < waterLevel) {
+              bId = 'blk_dirt';  // Đáy hồ nước
+            } else {
+              bId = 'blk_grass';
+            }
           } else if (y < surfY - 1) {
             bId = 'blk_stone';
           }
@@ -1466,69 +2014,107 @@
             originZ: dominantLayer.originZ
           });
         }
-      }
-    }
 
-    // Bước 2: Đặt tài nguyên tự nhiên trên mặt đất (Đảm bảo vùng khởi đầu luôn đủ gỗ, đá, quặng)
-    if (cx === 0 && cz === 0 && biome.guaranteedStarterResources) {
-      const starterNodes = [
-        { lx: 1, lz: 6, type: 'tree' },
-        { lx: 6, lz: 1, type: 'tree' },
-        { lx: 6, lz: 6, type: 'rock_coal' },
-        { lx: 1, lz: 5, type: 'rock_iron' }
-      ];
-      for (const node of starterNodes) {
-        const wx = wxStart + node.lx;
-        const wz = wzStart + node.lz;
-        const sy = surfaceHeights[`${node.lx},${node.lz}`] + 1;
-        if (node.type === 'tree') {
-          placeNaturalTree(blocks, wx, sy, wz, biome.id, dominantLayer.originZ);
-        } else if (node.type === 'rock_coal') {
-          blocks.set(`${wx},${sy},${wz}`, { blockId: 'blk_stone', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
-          blocks.set(`${wx},${sy + 1},${wz}`, { blockId: 'blk_coal_ore', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
-        } else if (node.type === 'rock_iron') {
-          blocks.set(`${wx},${sy},${wz}`, { blockId: 'blk_stone', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
-          blocks.set(`${wx},${sy + 1},${wz}`, { blockId: 'blk_iron_ore', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
-        }
-      }
-    }
-
-    for (let lx = 1; lx < CHUNK_SIZE - 1; lx++) {
-      for (let lz = 1; lz < CHUNK_SIZE - 1; lz++) {
-        if (cx === 0 && cz === 0 && lx >= 2 && lx <= 5 && lz >= 2 && lz <= 5) continue;
-        if (cx === 0 && cz === 0 && ((lx === 1 && lz === 6) || (lx === 6 && lz === 1) || (lx === 6 && lz === 6) || (lx === 1 && lz === 5))) continue;
-
-        const wx = wxStart + lx;
-        const wz = wzStart + lz;
-        const sy = surfaceHeights[`${lx},${lz}`] + 1;
-        const rRoll = coordHashFloat(seedStr, wx, wz, 2, 'res_roll');
-        const subRoll = coordHashFloat(seedStr, wx, wz, 3, 'res_sub');
-
-        const treeCut = Number(biome.treeDensity) || 0.1;
-        const rockCut = treeCut + (Number(biome.rockDensity) || 0.08);
-        const oreCut = rockCut + (Number(biome.oreDensity) || 0.05);
-
-        if (rRoll < treeCut) {
-          placeNaturalTree(blocks, wx, sy, wz, biome.id, dominantLayer.originZ);
-        } else if (rRoll < rockCut) {
-          blocks.set(`${wx},${sy},${wz}`, {
-            blockId: 'blk_stone',
-            naturalResource: true,
-            sourceRegionId: biome.id,
-            originZ: dominantLayer.originZ
-          });
-          if (subRoll > 0.55) {
-            blocks.set(`${wx},${sy + 1},${wz}`, {
-              blockId: 'blk_stone',
-              naturalResource: true,
+        // Nếu độ cao mặt đất thấp hơn hoặc bằng waterLevel tại vùng trũng -> Lấp Nước (blk_water)
+        if (surfY < waterLevel) {
+          for (let wy = surfY + 1; wy <= waterLevel; wy++) {
+            blocks.set(`${wx},${wy},${wz}`, {
+              blockId: 'blk_water',
+              naturalResource: false,
               sourceRegionId: biome.id,
               originZ: dominantLayer.originZ
             });
           }
+        }
+      }
+    }
+
+    // Tạo một mạch suối/hồ nước nhỏ ở góc Khu khởi đầu (0,0) tại (lx=0, lz=6..7) để người chơi thấy Nước ngay khi vào game
+    if (cx === 0 && cz === 0 && waterLevel >= 2) {
+      const pondCoords = [[0, 6], [0, 7], [1, 7]];
+      for (const [plx, plz] of pondCoords) {
+        const pwx = wxStart + plx;
+        const pwz = wzStart + plz;
+        const topY = surfaceHeights[`${plx},${plz}`] || 3;
+        for (let y = 2; y <= topY; y++) {
+          blocks.delete(`${pwx},${y},${pwz}`);
+        }
+        blocks.set(`${pwx},2,${pwz}`, {
+          blockId: 'blk_water',
+          naturalResource: false,
+          sourceRegionId: biome.id,
+          originZ: dominantLayer.originZ
+        });
+        surfaceHeights[`${plx},${plz}`] = 2;
+      }
+    }
+
+    // Bước 2: Đặt tài nguyên thiết yếu tại Khu khởi đầu (0,0) để người chơi dùng Rìu chặt cây + nhặt Đá Cuội chế tạo Cúp đào Quặng
+    if (cx === 0 && cz === 0 && biome.guaranteedStarterResources) {
+      const starterNodes = [
+        { lx: 1, lz: 6, type: 'tree_1', angle: 0 },
+        { lx: 6, lz: 1, type: 'tree_2', angle: 90 },
+        { lx: 5, lz: 5, type: 'pebble' },
+        { lx: 6, lz: 5, type: 'pebble' },
+        { lx: 5, lz: 6, type: 'pebble' },
+        { lx: 6, lz: 6, type: 'ore_vein' },
+        { lx: 1, lz: 4, type: 'ore_iron' }
+      ];
+      const structs = (registry && registry.structures) || DEFAULT_STRUCTURES;
+      for (const node of starterNodes) {
+        const wx = wxStart + node.lx;
+        const wz = wzStart + node.lz;
+        const sy = surfaceHeights[`${node.lx},${node.lz}`] + 1;
+        if (node.type === 'tree_1') {
+          stampStructureWithRotation(
+            structs.str_tree_oak_1 || DEFAULT_STRUCTURES.str_tree_oak_1,
+            node.lx, node.lz - 1, node.angle, 'blk_dirt',
+            sy - 1, surfaceHeights, wxStart, wzStart, maxRegH, biome.id, dominantLayer.originZ, blocks, 'starter_tree_1'
+          );
+        } else if (node.type === 'tree_2') {
+          stampStructureWithRotation(
+            structs.str_tree_pine_2 || DEFAULT_STRUCTURES.str_tree_pine_2,
+            node.lx - 1, node.lz - 1, node.angle, 'blk_dirt',
+            sy - 1, surfaceHeights, wxStart, wzStart, maxRegH, biome.id, dominantLayer.originZ, blocks, 'starter_tree_2'
+          );
+        } else if (node.type === 'pebble') {
+          blocks.set(`${wx},${sy},${wz}`, { blockId: 'blk_pebble', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
+        } else if (node.type === 'ore_vein') {
+          blocks.set(`${wx},${sy},${wz}`, { blockId: 'blk_coal_ore', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
+          blocks.set(`${wx},${sy + 1},${wz}`, { blockId: 'blk_coal_ore', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
+        } else if (node.type === 'ore_iron') {
+          blocks.set(`${wx},${sy},${wz}`, { blockId: 'blk_iron_ore', naturalResource: true, sourceRegionId: biome.id, originZ: dominantLayer.originZ });
+        }
+      }
+    }
+
+    // Rải Đá Cuội nhặt được (blk_pebble) và Quặng lộ thiên trên mặt đất theo Seed
+    for (let lx = 1; lx < CHUNK_SIZE - 1; lx++) {
+      for (let lz = 1; lz < CHUNK_SIZE - 1; lz++) {
+        if (cx === 0 && cz === 0 && lx >= 1 && lx <= 6 && lz >= 1 && lz <= 6) continue;
+        const wx = wxStart + lx;
+        const wz = wzStart + lz;
+        const surfY = surfaceHeights[`${lx},${lz}`];
+        if (surfY <= waterLevel && blocks.get(`${wx},${waterLevel},${wz}`)?.blockId === 'blk_water') continue;
+
+        const sy = surfY + 1;
+        const rRoll = coordHashFloat(seedStr, wx, wz, 2, 'res_roll');
+        const subRoll = coordHashFloat(seedStr, wx, wz, 3, 'res_sub');
+
+        const pebbleCut = Number(biome.pebbleDensity ?? biome.rockDensity) || 0.12;
+        const oreCut = pebbleCut + (Number(biome.oreDensity) || 0.06);
+
+        if (rRoll < pebbleCut) {
+          blocks.set(`${wx},${sy},${wz}`, {
+            blockId: 'blk_pebble',
+            naturalResource: true,
+            sourceRegionId: biome.id,
+            originZ: dominantLayer.originZ
+          });
         } else if (rRoll < oreCut) {
           let oreId = 'blk_coal_ore';
-          if (subRoll > 0.82) oreId = 'blk_gold_ore';
-          else if (subRoll > 0.42) oreId = 'blk_iron_ore';
+          if (subRoll > 0.80) oreId = 'blk_gold_ore';
+          else if (subRoll > 0.40) oreId = 'blk_iron_ore';
           blocks.set(`${wx},${sy},${wz}`, {
             blockId: oreId,
             naturalResource: true,
@@ -1539,7 +2125,7 @@
       }
     }
 
-    // Bước 2.5: Áp dụng Quy Tắc Scatter Theo Dải Y (từ yMin đến yMax xuất hiện đúng số lượng block theo seed)
+    // Bước 2.5: Áp dụng Quy Tắc Scatter Theo Dải Y
     if (Array.isArray(biome.scatterRules)) {
       for (let rIdx = 0; rIdx < biome.scatterRules.length; rIdx++) {
         const rule = biome.scatterRules[rIdx];
@@ -1566,13 +2152,16 @@
       }
     }
 
-    // Bước 3: Áp dụng các mẫu khu vực chồng lấn (Tầng 2 seed_template & Tầng 3 admin_fixed) theo originZ
+    // Bước 3: Áp dụng Biến Thể 1 (Định hình đa loại + xoay góc: 3 loại Cây, Công trình...) & Biến Thể 2 (Mạch Quặng Minecraft + Hang Động từ mặt đất xuống / đi ngang vào)
+    applyRegionVariantsToChunk(seedStr, cx, cz, biome, dominantLayer.originZ, surfaceHeights, blocks, registry);
+
+    // Bước 3.2: Áp dụng các mẫu khu vực chồng lấn (Tầng 2 seed_template & Tầng 3 admin_fixed) theo originZ
     const templateLayers = layers.filter(l => l.tier !== 'base_terrain').map(l => ({
       regionId: l.regionId,
       tier: l.tier,
       originZ: l.originZ,
       offsetX: l.offsetX || 0,
-      offsetY: surfaceHeights['3,3'] || 2,
+      offsetY: surfaceHeights['3,3'] || 3,
       offsetZ: l.offsetZ || 0,
       voxels: (l.region && l.region.voxels) || {}
     }));
@@ -1598,7 +2187,7 @@
       }
     }
 
-    // Bước 3.5: Áp dụng Công Trình Biến Thể (Structures: Cây, Nhà...) đè khối không khí (VOID) và block dưới chân lên khu vực
+    // Bước 3.5: Áp dụng Công Trình Biến Thể riêng của Khu Vực (Nhà trú ẩn có cửa VOID & móng gạch)
     applyStructureVariantsToChunk(seedStr, cx, cz, biome, dominantLayer.originZ, surfaceHeights, blocks, registry);
 
     // Bước 4 (Ưu tiên cao nhất - Tầng 4): Thay đổi đã lưu của người chơi (playerMods & harvestedResources)
@@ -1635,43 +2224,41 @@
       dominantRegionId: biome.id,
       dominantRegionName: biome.name,
       originZ: dominantLayer.originZ,
+      waterLevel,
       layers,
       blocks
     };
   }
 
-  function placeNaturalTree(blocksMap, wx, baseWy, wz, regionId, originZ) {
-    for (let h = 0; h < 3; h++) {
-      blocksMap.set(`${wx},${baseWy + h},${wz}`, {
-        blockId: 'blk_wood',
-        naturalResource: true,
-        sourceRegionId: regionId,
-        originZ
-      });
+  // ==========================================================================
+  // 9. KIỂM TRA ĐIỀU KIỆN KHAI THÁC (KHÔNG ĐÀO ĐẤT/ĐÁ NỀN, QUẶNG CẦN CÚP)
+  //    & CÔNG THỨC THỜI GIAN ĐẬP KHỐI THEO ĐỘ CỨNG + 4 MỨC ĐỘ VỠ
+  // ==========================================================================
+  function canHarvestBlockWithTool(blockDef, toolItemDef = null) {
+    if (!blockDef) {
+      return { allowed: false, reason: 'Khối không xác định.' };
     }
-    const leafCoords = [
-      [0, 3, 0],
-      [-1, 2, 0], [1, 2, 0], [0, 2, -1], [0, 2, 1],
-      [-1, 3, 0], [1, 3, 0], [0, 3, -1], [0, 3, 1]
-    ];
-    for (const [dx, dy, dz] of leafCoords) {
-      const k = `${wx + dx},${baseWy + dy},${wz + dz}`;
-      if (!blocksMap.has(k)) {
-        blocksMap.set(k, {
-          blockId: 'blk_leaves',
-          naturalResource: true,
-          sourceRegionId: regionId,
-          originZ
-        });
+    if (blockDef.isLiquid || blockDef.id === 'blk_water') {
+      return { allowed: false, reason: 'Không thể đập khối Nước!' };
+    }
+    if (blockDef.breakable === false || blockDef.id === 'blk_grass' || blockDef.id === 'blk_dirt' || blockDef.id === 'blk_stone' || blockDef.id === 'blk_bedrock') {
+      return {
+        allowed: false,
+        reason: `Không thể đào Đất hoặc Đá nền (${blockDef.name})! Bạn chỉ có thể chặt Cây, nhặt Đá Cuội trên mặt đất và dùng Cúp đào Quặng.`
+      };
+    }
+    if (blockDef.requiresPickaxe || blockDef.category === 'ore') {
+      const hasPickaxe = Boolean(toolItemDef && (toolItemDef.toolClass === 'pickaxe' || toolItemDef.type === 'tool'));
+      if (!hasPickaxe) {
+        return {
+          allowed: false,
+          reason: `Muốn đào ${blockDef.name} cần cầm Cúp! Hãy dùng Rìu chặt cây lấy Gỗ + nhặt Đá Cuội trên mặt đất rồi mở Bàn Chế Tạo (E) để ghép Cúp Đá.`
+        };
       }
     }
+    return { allowed: true };
   }
 
-  // ==========================================================================
-  // 9. CÔNG THỨC THỜI GIAN ĐẬP KHỐI THEO ĐỘ CỨNG & 4 MỨC ĐỘ VỠ
-  // ==========================================================================
-  // Tính tổng thời gian cần giữ để đập vỡ 1 khối dựa vào độ cứng của khối và công cụ đang cầm:
-  // Khối cơ bản (hardness=1) đập khoảng 0.5s. Độ cứng cao hơn sẽ cộng thêm thời gian; công cụ xịn giảm thời gian nhưng tối thiểu 0.45s.
   function getRequiredBreakDurationSec(blockDef, toolItemDef = null, rules = DEFAULT_SPAWN_RULES) {
     if (!blockDef || blockDef.breakable === false) return Infinity;
     const hardness = Math.max(1, Number(blockDef.hardness) || 1);
@@ -1683,12 +2270,6 @@
     return Number(Math.max(0.45, rawTime / speedFactor).toFixed(2));
   }
 
-  // Chia tiến độ phá block (progressRatio = elapsed / requiredDuration) thành 4 mức độ vỡ:
-  // - Mức 0 (< 25%): không phủ texture vết nứt nào hết
-  // - Mức 1 (25% .. <50%): phủ texture vết nứt nhỏ lên 4 bề mặt
-  // - Mức 2 (50% .. <75%): phủ texture vết nứt vừa lên 4 bề mặt
-  // - Mức 3 (75% .. <100%): phủ texture vết nứt lớn lên 4 bề mặt
-  // - Mức 4 (>= 100%): phát âm thanh vỡ block và hoàn tất đập block
   function getBlockCrackStage(progressRatio) {
     const r = Number(progressRatio) || 0;
     if (r >= 1.0) return 4;
@@ -1846,7 +2427,12 @@
     const raw = safeLocalStorageGet(STORAGE_KEYS.WORLD_PREFIX + worldId);
     if (!raw) return null;
     try {
-      return JSON.parse(raw);
+      const w = JSON.parse(raw);
+      // Đảm bảo bản lưu cũ nếu chưa có Rìu khởi đầu thì vẫn hoạt động trơn tru
+      if (w && w.player && Array.isArray(w.player.inventory) && w.player.inventory.length === 0) {
+        w.player.inventory = deepClone(DEFAULT_STARTER_INVENTORY);
+      }
+      return w;
     } catch (e) {
       return null;
     }
@@ -1871,13 +2457,32 @@
     return safeLocalStorageGet(STORAGE_KEYS.ACTIVE_WORLD_ID);
   }
 
-  function recordBlockHarvest(worldSave, chunkBlocksMap, wx, wy, wz, registry) {
+  // Khai thác khối: kiểm tra nghiêm ngặt điều kiện công cụ (không cho đào đất/đá nền, đào quặng phải có Cúp)
+  function recordBlockHarvest(worldSave, chunkBlocksMap, wx, wy, wz, registry, activeToolDef = undefined) {
     const key = `${wx},${wy},${wz}`;
     const cell = chunkBlocksMap.get(key);
     if (!cell) return { success: false, error: 'Không có khối tại vị trí này.' };
 
     const blockDef = (registry.blocks && registry.blocks[cell.blockId]) || DEFAULT_BLOCKS[cell.blockId];
-    if (!blockDef || blockDef.breakable === false) {
+    if (!blockDef) {
+      return { success: false, error: 'Khối không hợp lệ.' };
+    }
+
+    // Xác định công cụ người chơi đang cầm trên tay nếu chưa truyền vào
+    let toolDef = activeToolDef;
+    if (toolDef === undefined && worldSave && worldSave.player && Array.isArray(worldSave.player.inventory)) {
+      const slot = worldSave.player.inventory[worldSave.player.selectedSlot || 0];
+      const itemsCat = (registry && registry.items) || DEFAULT_ITEMS;
+      toolDef = slot ? itemsCat[slot.itemId] : null;
+    }
+
+    // Khối do người chơi tự đặt (ván gỗ, tường đá...) luôn cho phép tháo dỡ; khối tự nhiên của thế giới phải tuân thủ quy tắc không đào đất/đá nền & cần Cúp khi đào Quặng
+    if (!cell.playerPlaced) {
+      const check = canHarvestBlockWithTool(blockDef, toolDef);
+      if (!check.allowed) {
+        return { success: false, error: check.reason };
+      }
+    } else if (blockDef.breakable === false) {
       return { success: false, error: 'Khối này không thể phá hủy.' };
     }
 
@@ -1911,7 +2516,9 @@
 
   function recordBlockPlacement(worldSave, chunkBlocksMap, wx, wy, wz, blockId) {
     const key = `${wx},${wy},${wz}`;
-    if (chunkBlocksMap.has(key)) {
+    const existing = chunkBlocksMap.get(key);
+    // Cho phép đặt khối đè lên khối Nước (blk_water) nhưng không đè lên khối rắn khác
+    if (existing && existing.blockId !== 'blk_water') {
       return { success: false, error: 'Vị trí này đã có khối.' };
     }
     worldSave.playerMods[key] = blockId;
@@ -2033,8 +2640,10 @@
     MAX_HEIGHT,
     DEFAULT_W0,
     DEFAULT_H0,
+    DEFAULT_WATER_LEVEL,
     DEFAULT_BLOCKS,
     DEFAULT_STRUCTURES,
+    DEFAULT_VARIANTS,
     DEFAULT_REGIONS,
     DEFAULT_REGION_PLACEMENTS,
     DEFAULT_RIGS,
@@ -2047,6 +2656,7 @@
     createSeededRNG,
     coordHashFloat,
     smoothNoise2D,
+    rotateVoxelCoord,
     computeObjectDiff,
     createEmptyAdminDelta,
     loadAdminDelta,
@@ -2063,11 +2673,17 @@
     getLevelExpansionDiff,
     compareRegionPriority,
     selectBiomeRegionForChunk,
+    getRawChunkTargetElevation,
+    getSmoothedChunkElevation,
+    computeSeamlessSurfaceHeightAt,
     getOverlappingRegionsForChunk,
     resolveRegionOverlapPreview,
     generateDeterministicScatterPositions,
+    stampStructureWithRotation,
     applyStructureVariantsToChunk,
+    applyRegionVariantsToChunk,
     generateChunkData,
+    canHarvestBlockWithTool,
     getRequiredBreakDurationSec,
     getBlockCrackStage,
     getXpThresholdForLevel,

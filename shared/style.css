@@ -104,7 +104,7 @@ body {
 /* Hộp thông báo góc trái trên: giới hạn 50% chiều cao khung canvas, đẩy thông báo cũ lên trên và tự xóa khi tràn */
 #toastContainer {
   position: fixed;
-  top: 62px;
+  top: 104px;
   left: 12px;
   max-height: 50vh;
   width: min(350px, 82vw);
