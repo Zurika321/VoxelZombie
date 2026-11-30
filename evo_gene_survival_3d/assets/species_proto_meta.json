@@ -1,0 +1,23 @@
+{
+  "id": "proto",
+  "displayName": "Mầm Sinh Nguyên Thuỷ",
+  "muzzle": {
+    "down": [
+      0,
+      -48
+    ],
+    "up": [
+      0,
+      -72
+    ],
+    "left": [
+      -32,
+      -56
+    ],
+    "right": [
+      32,
+      -56
+    ]
+  },
+  "footRadiusPx": 22
+}

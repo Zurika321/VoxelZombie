@@ -1,0 +1,23 @@
+{
+  "id": "venom",
+  "displayName": "Bọ Cạp Độc Đầm Lầy",
+  "muzzle": {
+    "down": [
+      18,
+      -68
+    ],
+    "up": [
+      -18,
+      -76
+    ],
+    "left": [
+      -38,
+      -64
+    ],
+    "right": [
+      38,
+      -64
+    ]
+  },
+  "footRadiusPx": 26
+}

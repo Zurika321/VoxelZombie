@@ -1,0 +1,23 @@
+{
+  "id": "armor",
+  "displayName": "Giáp Thú Sừng Đá",
+  "muzzle": {
+    "down": [
+      0,
+      -62
+    ],
+    "up": [
+      0,
+      -84
+    ],
+    "left": [
+      -42,
+      -62
+    ],
+    "right": [
+      42,
+      -62
+    ]
+  },
+  "footRadiusPx": 32
+}

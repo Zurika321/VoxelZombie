@@ -1,0 +1,832 @@
+:root {
+  --bg-dark: #071118;
+  --panel-bg: rgba(10, 22, 32, 0.86);
+  --panel-border: rgba(45, 212, 191, 0.32);
+  --accent-teal: #2dd4bf;
+  --accent-amber: #f59e0b;
+  --accent-purple: #a855f7;
+  --accent-lime: #84cc16;
+  --accent-rose: #f43f5e;
+  --text-main: #ecfeff;
+  --text-muted: #94a3b8;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-dark);
+  color: var(--text-main);
+  font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  touch-action: none;
+}
+
+#gameCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+}
+
+/* HUD Top Left: Vitals, Evolution vs Gene Bars */
+.hud-top-left {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  width: min(350px, 54vw);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.hud-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.gen-badge {
+  background: linear-gradient(135deg, #0d9488, #115e59);
+  color: #ccfbf1;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(94, 234, 212, 0.4);
+}
+
+.stage-badge {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.regression-pill {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.bar-row {
+  margin-bottom: 5px;
+}
+
+.bar-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-bottom: 2px;
+  color: #cbd5e1;
+}
+
+.bar-track {
+  width: 100%;
+  height: 8px;
+  background: rgba(15, 23, 42, 0.85);
+  border-radius: 99px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.18s ease-out;
+}
+
+.bar-hp { background: linear-gradient(90deg, #e11d48, #fb7185); }
+.bar-hunger { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.bar-stamina { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+.bar-evo { background: linear-gradient(90deg, #0d9488, #2dd4bf); }
+.bar-gene { background: linear-gradient(90deg, #7e22ce, #c084fc); }
+
+.passive-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(148, 163, 184, 0.15);
+}
+
+.passive-chip {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(132, 204, 22, 0.16);
+  color: #bef264;
+  border: 1px solid rgba(132, 204, 22, 0.38);
+}
+
+/* HUD Top Right: Seed, Biome, Weather & Quick Menu Buttons */
+.hud-top-right {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(320px, 43vw);
+  pointer-events: auto;
+}
+
+.world-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 8px 11px;
+  backdrop-filter: blur(8px);
+  font-size: 11px;
+  text-align: right;
+  width: 100%;
+}
+
+.world-card .seed-line {
+  font-family: monospace;
+  color: #5eead4;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.world-card .biome-line {
+  color: #fde68a;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.world-card .weather-line {
+  color: #c084fc;
+  font-size: 10.5px;
+  margin-top: 2px;
+}
+
+.top-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.ui-btn {
+  background: rgba(15, 35, 50, 0.92);
+  color: #e2e8f0;
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ui-btn:hover {
+  background: rgba(20, 83, 75, 0.95);
+  border-color: #5eead4;
+  transform: translateY(-1px);
+}
+
+.ui-btn.btn-gene {
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.9), rgba(49, 16, 82, 0.92));
+  border-color: #c084fc;
+  color: #f3e8ff;
+}
+
+.ui-btn.btn-reproduce {
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.95), rgba(6, 95, 70, 0.95));
+  border-color: #6ee7b7;
+  color: #ecfdf5;
+}
+
+.ui-btn.btn-reproduce:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Event Toast / Feed (Top-Left below HUD, auto-scrolls up) */
+.toast-stack {
+  position: fixed;
+  top: 242px;
+  left: 10px;
+  z-index: 9;
+  width: min(320px, 50vw);
+  max-height: 28vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.toast-msg {
+  background: rgba(8, 20, 30, 0.84);
+  border-left: 3px solid var(--accent-teal);
+  color: #e2e8f0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: toastSlideIn 0.2s ease-out;
+}
+
+@keyframes toastSlideIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Bottom Action Bar (Strictly 4 Slots: 1 Basic Attack + 3 Active Skills) */
+.action-bar-container {
+  position: fixed;
+  bottom: 14px;
+  right: 16px;
+  z-index: 12;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.action-slot-btn {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  border-radius: 16px;
+  background: rgba(12, 26, 38, 0.9);
+  border: 2px solid rgba(45, 212, 191, 0.55);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  transition: transform 0.1s ease, border-color 0.15s ease;
+}
+
+.action-slot-btn:active {
+  transform: scale(0.93);
+}
+
+.action-slot-btn.slot-basic {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(20, 184, 166, 0.92), rgba(15, 52, 67, 0.95));
+  border: 2.5px solid #5eead4;
+}
+
+.action-slot-btn.slot-active-skill {
+  border-color: rgba(192, 132, 252, 0.65);
+}
+
+.action-slot-btn.slot-empty {
+  opacity: 0.55;
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
+.action-slot-btn .slot-key {
+  position: absolute;
+  top: -6px;
+  left: -4px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 6px;
+}
+
+.action-slot-btn .slot-icon {
+  font-size: 20px;
+  line-height: 1;
+  margin-bottom: 3px;
+}
+
+.action-slot-btn .slot-name {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-slot-btn .slot-cd-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(2, 6, 23, 0.78);
+  color: #fde047;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* Virtual Joystick (Bottom Left for Mobile & Touch/Mouse Drag) */
+.joystick-zone {
+  position: fixed;
+  bottom: 18px;
+  left: 18px;
+  width: 124px;
+  height: 124px;
+  z-index: 12;
+  border-radius: 50%;
+  background: rgba(10, 25, 38, 0.52);
+  border: 2px solid rgba(45, 212, 191, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.joystick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #5eead4, #0d9488);
+  border: 2px solid #ccfbf1;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  transition: transform 0.04s linear;
+}
+
+.joystick-hint {
+  position: absolute;
+  bottom: -16px;
+  font-size: 9.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+/* Modal Overlay: Character Info, Evolution, Gene Tree, Skill Assignment & Studio JSON Bridge */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(3, 9, 15, 0.78);
+  backdrop-filter: blur(6px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.modal-backdrop.open {
+  display: flex;
+}
+
+.modal-window {
+  width: min(980px, 96vw);
+  max-height: 90vh;
+  background: #0b1924;
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: rgba(15, 32, 46, 0.95);
+  border-bottom: 1px solid rgba(45, 212, 191, 0.25);
+}
+
+.modal-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #5eead4;
+}
+
+.modal-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  background: rgba(9, 20, 30, 0.9);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+  overflow-x: auto;
+}
+
+.tab-btn {
+  background: rgba(15, 23, 42, 0.8);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab-btn.active {
+  background: rgba(13, 148, 136, 0.28);
+  color: #5eead4;
+  border-color: #2dd4bf;
+}
+
+.modal-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.grid-2col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.info-box {
+  background: rgba(15, 29, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.info-box h4 {
+  margin: 0 0 8px 0;
+  font-size: 13.5px;
+  color: #5eead4;
+  border-bottom: 1px solid rgba(45, 212, 191, 0.2);
+  padding-bottom: 5px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  font-size: 12px;
+}
+
+.stat-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.15);
+}
+
+.stat-val {
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.gene-card {
+  background: rgba(17, 28, 45, 0.9);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.gene-card.locked {
+  border-color: rgba(148, 163, 184, 0.25);
+  opacity: 0.88;
+}
+
+.gene-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.gene-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #e9d5ff;
+}
+
+.branch-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.branch-item {
+  background: rgba(9, 16, 28, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+}
+
+.branch-item.is-passive {
+  border-color: rgba(132, 204, 22, 0.45);
+}
+
+.branch-item.is-active-skill {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.branch-type-tag {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+}
+
+.tag-passive {
+  background: rgba(132, 204, 22, 0.2);
+  color: #bef264;
+}
+
+.tag-active {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.slot-assign-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.slot-assign-btn {
+  flex: 1;
+  background: rgba(30, 41, 59, 0.9);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 5px;
+  padding: 3px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.slot-assign-btn.assigned {
+  background: #0284c7;
+  color: #fff;
+  border-color: #7dd3fc;
+}
+
+@media (max-width: 720px) {
+  .hud-top-left {
+    width: 54vw;
+    padding: 7px 9px;
+  }
+  .action-slot-btn {
+    width: 58px;
+    height: 58px;
+  }
+  .action-slot-btn.slot-basic {
+    width: 68px;
+    height: 68px;
+  }
+  .joystick-zone {
+    width: 108px;
+    height: 108px;
+    bottom: 14px;
+    left: 12px;
+  }
+}
+
+/* Step 4 & 5 Additions: Reproduction 2-Step Modal & Species/Mutation Cards */
+.repro-step-box {
+  background: rgba(13, 31, 45, 0.92);
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.choice-card {
+  background: rgba(15, 23, 42, 0.9);
+  border: 2px solid rgba(148, 163, 184, 0.3);
+  border-radius: 12px;
+  padding: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.choice-card:hover:not(.disabled) {
+  border-color: #5eead4;
+  transform: translateY(-2px);
+}
+
+.choice-card.selected {
+  border-color: #2dd4bf;
+  background: rgba(13, 148, 136, 0.24);
+  box-shadow: 0 0 16px rgba(45, 212, 191, 0.35);
+}
+
+.choice-card.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.species-tree-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.species-node {
+  background: rgba(15, 28, 42, 0.92);
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.species-node.active-species {
+  border: 2px solid #2dd4bf;
+  background: rgba(13, 148, 136, 0.22);
+}
+
+.sample-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+/* Main Menu / Landing Screen (Trang Chính) */
+.home-hero-card {
+  width: min(860px, 95vw);
+  max-height: 92vh;
+  background: linear-gradient(160deg, rgba(8, 22, 34, 0.96), rgba(12, 28, 40, 0.94));
+  border: 2px solid rgba(45, 212, 191, 0.55);
+  border-radius: 20px;
+  padding: 20px 24px;
+  overflow-y: auto;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+}
+
+.home-title-banner {
+  text-align: center;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(45, 212, 191, 0.25);
+  margin-bottom: 16px;
+}
+
+.home-title-banner h1 {
+  margin: 0 0 6px 0;
+  font-size: clamp(20px, 3.2vw, 28px);
+  color: #5eead4;
+  letter-spacing: 0.5px;
+}
+
+.home-title-banner p {
+  margin: 0;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+
+.home-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.home-card {
+  background: rgba(15, 29, 44, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.home-card h3 {
+  margin: 0 0 8px 0;
+  font-size: 15px;
+  color: #f8fafc;
+}
+
+.btn-play-main {
+  width: 100%;
+  justify-content: center;
+  padding: 11px 16px;
+  font-size: 14px;
+  font-weight: 800;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0d9488, #059669);
+  border: 1.5px solid #6ee7b7;
+  color: #ecfdf5;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(13, 148, 136, 0.45);
+}
+
+.btn-play-main:hover {
+  filter: brightness(1.1);
+}
+
+/* Roblox-style Camlock (Shift Lock) Crosshair */
+.camlock-crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 24px;
+  height: 24px;
+  z-index: 8;
+  pointer-events: none;
+  display: none;
+}
+
+.camlock-crosshair.active {
+  display: block;
+}
+
+.camlock-crosshair::before,
+.camlock-crosshair::after {
+  content: "";
+  position: absolute;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+}
+
+.camlock-crosshair::before {
+  top: 11px;
+  left: 3px;
+  right: 3px;
+  height: 2px;
+}
+
+.camlock-crosshair::after {
+  left: 11px;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+}
+
+.camlock-dot {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid #2dd4bf;
+  background: rgba(13, 148, 136, 0.4);
+}
+
+.ui-btn.camlock-on {
+  background: linear-gradient(135deg, #0284c7, #0369a1);
+  border-color: #7dd3fc;
+  color: #f0f9ff;
+}

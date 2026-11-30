@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kiểm Thử Hình Dạng Vùng Đánh (tests/combat_shapes.html)</title>
+  <style>
+    body { background: #071118; color: #ecfeff; font-family: monospace; padding: 20px; }
+    .pass { color: #34d399; font-weight: bold; }
+    .fail { color: #f43f5e; font-weight: bold; }
+    .case { padding: 6px 10px; border-bottom: 1px solid rgba(148,163,184,0.2); }
+  </style>
+</head>
+<body>
+  <h2>Kiểm Thử Hình Học Chiến Đấu: hitCircle, hitCone, hitCapsule</h2>
+  <div id="testSummary"></div>
+  <div id="testResults"></div>
+  <script src="../js/combat_shapes.js"></script>
+  <script>
+    const results = [];
+    function assertCase(name, actual, expected) {
+      const ok = actual === expected;
+      results.push({ name, ok, actual, expected });
+    }
+
+    const { hitCircle, hitCone, hitCapsule } = window.CombatShapes;
+    const origin = { x: 0, z: 0 };
+
+    // 1. hitCone tests (facing +Z: yaw = 0, range = 10, angleDeg = 90 -> -45°..+45°)
+    assertCase("hitCone: Mục tiêu chính diện trong tầm (0, 6)", hitCone(origin, 0, 10, 90, { x: 0, z: 6 }), true);
+    assertCase("hitCone: Mục tiêu đúng tâm gốc (0, 0)", hitCone(origin, 0, 10, 90, { x: 0, z: 0 }), true);
+    assertCase("hitCone: Mục tiêu sát biên góc 45° (5, 5)", hitCone(origin, 0, 10, 90, { x: 5, z: 5 }), true);
+    assertCase("hitCone: Mục tiêu ngoài góc mở 90° (6, 2 -> ~71.5°)", hitCone(origin, 0, 10, 90, { x: 6, z: 2 }), false);
+    assertCase("hitCone: Mục tiêu phía sau lưng (0, -4)", hitCone(origin, 0, 10, 90, { x: 0, z: -4 }), false);
+    assertCase("hitCone: Mục tiêu vượt quá tầm (0, 10.5)", hitCone(origin, 0, 10, 90, { x: 0, z: 10.5 }), false);
+    assertCase("hitCone: Góc quay biên -PI/PI (yaw = Math.PI, mục tiêu tại (0, -8))", hitCone(origin, Math.PI, 10, 70, { x: 0, z: -8 }), true);
+
+    // 2. hitCapsule tests (segment from (0,0) to (0,10), width = 2.6 -> half-width = 1.3)
+    const p0 = { x: 0, z: 0 };
+    const p1 = { x: 0, z: 10 };
+    assertCase("hitCapsule: Mục tiêu nằm giữa đường dash (0.5, 5)", hitCapsule(p0, p1, 2.6, { x: 0.5, z: 5 }), true);
+    assertCase("hitCapsule: Mục tiêu sát mép ngang (1.29, 5)", hitCapsule(p0, p1, 2.6, { x: 1.29, z: 5 }), true);
+    assertCase("hitCapsule: Mục tiêu ngoài mép ngang (1.45, 5)", hitCapsule(p0, p1, 2.6, { x: 1.45, z: 5 }), false);
+    assertCase("hitCapsule: Mục tiêu ở chóp đầu cuối đoạn (0, 11.2)", hitCapsule(p0, p1, 2.6, { x: 0, z: 11.2 }), true);
+    assertCase("hitCapsule: Mục tiêu vượt quá chóp đầu cuối (0, 11.5)", hitCapsule(p0, p1, 2.6, { x: 0, z: 11.5 }), false);
+    assertCase("hitCapsule: Đoạn thẳng suy biến độ dài 0 (p0 === p1)", hitCapsule(p0, p0, 2.6, { x: 1.0, z: 0 }), true);
+
+    // 3. hitCircle tests
+    assertCase("hitCircle: Mục tiêu nằm trên biên bán kính 6.0", hitCircle(origin, 6.0, { x: 6.0, z: 0 }), true);
+    assertCase("hitCircle: Mục tiêu nằm ngoài bán kính 6.0", hitCircle(origin, 6.0, { x: 6.1, z: 0 }), false);
+
+    const passed = results.filter(r => r.ok).length;
+    window.TEST_REPORT = { total: results.length, passed, allPassed: passed === results.length };
+    document.getElementById("testSummary").innerHTML =
+      `<h3 class="${passed === results.length ? 'pass' : 'fail'}">Kết quả: ${passed}/${results.length} ca kiểm thử đạt chuẩn</h3>`;
+    document.getElementById("testResults").innerHTML = results.map(r =>
+      `<div class="case"><span class="${r.ok ? 'pass' : 'fail'}">[${r.ok ? 'PASS' : 'FAIL'}]</span> ${r.name} (Thực tế: ${r.actual}, Kỳ vọng: ${r.expected})</div>`
+    ).join("");
+  </script>
+</body>
+</html>

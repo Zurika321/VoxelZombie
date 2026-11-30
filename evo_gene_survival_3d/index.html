@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sinh Tồn Tiến Hoá & Đột Biến Gen 3D — Bản Nâng Cấp Đa Loài (V2)</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body oncontextmenu="return false;">
+  <canvas id="gameCanvas" oncontextmenu="return false;"></canvas>
+
+  <!-- Roblox-style Camlock (Shift Lock) Reticle -->
+  <div class="camlock-crosshair" id="camlockCrosshair">
+    <div class="camlock-dot"></div>
+  </div>
+
+  <!-- HUD Top Left: Generation, Species, Evolution Progress vs Gene Samples, Vital Bars & Inherited Mutations -->
+  <div class="hud-top-left">
+    <div class="hud-header-row">
+      <span class="gen-badge" id="hudGenBadge">Thế hệ #1 • 🌱 Nguyên Thuỷ</span>
+      <span class="stage-badge" id="hudStageBadge">Cấp 1 (0.78x)</span>
+    </div>
+    <div style="margin-bottom:5px;">
+      <span class="regression-pill" id="hudRegressionPill" style="display:none;"></span>
+    </div>
+
+    <div class="bar-row">
+      <div class="bar-label"><span>❤️ Sinh Lực (HP)</span><span id="hudHpText">100/100</span></div>
+      <div class="bar-track"><div class="bar-fill bar-hp" id="hudHpFill" style="width:100%;"></div></div>
+    </div>
+
+    <div class="bar-row">
+      <div class="bar-label"><span>🍖 Dinh Dưỡng (Cần ≥60% để Sinh sản)</span><span id="hudHungerText">100%</span></div>
+      <div class="bar-track"><div class="bar-fill bar-hunger" id="hudHungerFill" style="width:100%;"></div></div>
+    </div>
+
+    <div class="bar-row">
+      <div class="bar-label"><span>⚡ Thể Lực</span><span id="hudStaminaText">100/100</span></div>
+      <div class="bar-track"><div class="bar-fill bar-stamina" id="hudStaminaFill" style="width:100%;"></div></div>
+    </div>
+
+    <div class="bar-row" style="margin-top:7px;">
+      <div class="bar-label"><span style="color:#5eead4; font-weight:700;">🧬 Tiến Hoá Đời Này (Mốc Sinh Sản 200 EP)</span><span id="hudEvoText">0/200 EP</span></div>
+      <div class="bar-track"><div class="bar-fill bar-evo" id="hudEvoFill" style="width:0%;"></div></div>
+    </div>
+
+    <div class="bar-row">
+      <div class="bar-label"><span style="color:#e9d5ff; font-weight:700;">🧪 Mẫu Gen Thu Đời Này</span><span id="hudGeneText">☣️0/3 🛡️0/3</span></div>
+      <div class="bar-track"><div class="bar-fill bar-gene" id="hudGeneFill" style="width:0%;"></div></div>
+    </div>
+
+    <div class="passive-strip" id="hudPassiveStrip"></div>
+  </div>
+
+  <!-- HUD Top Right: Seed, Biome, Weather & Menu Controls -->
+  <div class="hud-top-right">
+    <div class="world-card">
+      <div class="seed-line" id="hudSeedLine">Seed: EVO-G1-000000</div>
+      <div class="biome-line" id="hudBiomeLine">Vùng: Thảo Nguyên Sinh Khí</div>
+      <div class="weather-line" id="hudWeatherLine">Mùa Sinh Sôi (Nở Hoa)</div>
+    </div>
+    <div class="top-btn-group">
+      <button class="ui-btn" id="btnHomeMenu" title="Mở Trang Chính">🏠 Trang Chính</button>
+      <button class="ui-btn" id="btnCamlock" title="Khóa chuột xoay camera kiểu Roblox (Phím Shift)">🔓 Camlock: TẮT [Shift]</button>
+      <button class="ui-btn" id="btnFlight" title="Bay theo WASD hoặc cần điều khiển">Bay [F]</button>
+      <button class="ui-btn btn-gene" id="btnOpenCharModal">🧬 Loài & Đột Biến [C]</button>
+      <button class="ui-btn btn-reproduce" id="btnReproduce" disabled>🪺 Sinh Sản (0/200 EP)</button>
+      <button class="ui-btn" id="btnResetLineage" title="Khởi tạo lại từ Thế hệ 1">🔄 Chơi Lại</button>
+    </div>
+  </div>
+
+  <!-- Event Feed Toasts -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <!-- Left Virtual Joystick -->
+  <div class="joystick-zone" id="joystickZone">
+    <div class="joystick-knob" id="joystickKnob"></div>
+    <div class="joystick-hint">WASD: Đi • Shift: Camlock • F3: Debug</div>
+  </div>
+
+  <!-- Right Action Bar: 4 Fixed Species Slots (1 Basic Attack + 3 Species Skills) -->
+  <div class="action-bar-container">
+    <button class="action-slot-btn slot-active-skill slot-empty" id="btnSlotSkill0" title="Ô Kỹ Năng Loài 1 (Phím 2)">
+      <span class="slot-key">2</span>
+      <span class="slot-icon">🔒</span>
+      <span class="slot-name">Chưa tiến hoá</span>
+      <div class="slot-cd-overlay" id="cdSlotSkill0"></div>
+    </button>
+
+    <button class="action-slot-btn slot-active-skill slot-empty" id="btnSlotSkill1" title="Ô Kỹ Năng Loài 2 (Phím 3)">
+      <span class="slot-key">3</span>
+      <span class="slot-icon">🔒</span>
+      <span class="slot-name">Chưa tiến hoá</span>
+      <div class="slot-cd-overlay" id="cdSlotSkill1"></div>
+    </button>
+
+    <button class="action-slot-btn slot-active-skill slot-empty" id="btnSlotSkill2" title="Ô Kỹ Năng Loài 3 (Phím 4)">
+      <span class="slot-key">4</span>
+      <span class="slot-icon">🔒</span>
+      <span class="slot-name">Chưa tiến hoá</span>
+      <div class="slot-cd-overlay" id="cdSlotSkill2"></div>
+    </button>
+
+    <button class="action-slot-btn slot-basic" id="btnSlotBasic" title="Đánh Thường (Phím Space hoặc 1)">
+      <span class="slot-key">1 / Space</span>
+      <span class="slot-icon">⚔️</span>
+      <span class="slot-name">Quất Mầm</span>
+      <div class="slot-cd-overlay" id="cdSlotBasic"></div>
+    </button>
+  </div>
+
+  <!-- TRANG CHÍNH (Main Menu Modal — Shown on Startup) -->
+  <div class="modal-backdrop open" id="homeModal">
+    <div class="home-hero-card">
+      <div class="home-title-banner">
+        <h1>🧬 SINH TỒN TIẾN HOÁ & ĐỘT BIẾN GEN 3D</h1>
+        <p>Khám phá 3 vùng sinh thái có sông hồ & thảm thực vật riêng • Săn mẫu gen • Sinh sản tiến hoá đa loài</p>
+      </div>
+
+      <div class="home-action-grid">
+        <div class="home-card">
+          <div>
+            <h3>▶️ Vào Thế Giới Đang Chơi</h3>
+            <div id="homeCurrentSaveSummary" style="font-size:12px; color:#cbd5e1; line-height:1.5; margin-bottom:12px;"></div>
+          </div>
+          <button class="btn-play-main" id="btnStartContinueGame">▶️ BẮT ĐẦU / TIẾP TỤC CHƠI</button>
+        </div>
+
+        <div class="home-card">
+          <div>
+            <h3>🌱 Tạo Thế Giới & Dòng Giống Mới</h3>
+            <p style="font-size:11.5px; color:#cbd5e1; margin:0 0 8px 0;">
+              Nhập mã Seed tùy chọn để tạo địa hình sông hồ, cây cỏ, đá và quần thể sinh vật cố định theo Seed:
+            </p>
+            <div style="display:flex; gap:6px; margin-bottom:10px;">
+              <input type="text" id="homeSeedInput" placeholder="VD: EVO-RIVER-2026" style="flex:1; background:#071118; color:#ecfeff; border:1px solid rgba(45,212,191,0.45); border-radius:8px; padding:7px 10px; font-size:12px;" />
+              <button class="ui-btn" id="btnHomeRandomSeed" title="Tạo Seed ngẫu nhiên">🎲 Ngẫu nhiên</button>
+            </div>
+          </div>
+          <button class="ui-btn btn-gene" id="btnStartNewLineage" style="width:100%; justify-content:center; padding:10px;">🌱 Khởi Tạo Dòng Giống Mới (Thế Hệ #1)</button>
+        </div>
+      </div>
+
+      <div class="grid-2col">
+        <div class="info-box">
+          <h4>🗺️ 3 Vùng Sinh Thái Tự Nhiên & Nước</h4>
+          <div style="font-size:11.5px; color:#cbd5e1; line-height:1.55;">
+            • <strong style="color:#6ee7b7;">Thảo Nguyên Sinh Khí:</strong> Thảm cỏ xanh, khóm hoa dại, cây cổ thụ nhiều tầng lá, đá phủ rêu và suối nước ngọt trong vắt.<br/>
+            • <strong style="color:#c084fc;">Đầm Lầy Độc Khuẩn:</strong> Hồ nước độc tím-lục, cây đước mục rễ chùm, nấm bào tử phát quang, lau sậy và Bọ Cạp Độc.<br/>
+            • <strong style="color:#fde68a;">Đỉnh Đá Gió Lốc:</strong> Nền đá phiến nứt, tảng đá góc cạnh, cụm tinh thể ngọc, thông núi và Giáp Thú Sừng Đá.
+          </div>
+        </div>
+
+        <div class="info-box">
+          <h4>🎮 Điều Khiển & Chế Độ Camlock (Kiểu Roblox)</h4>
+          <div style="font-size:11.5px; color:#cbd5e1; line-height:1.55;">
+            • <strong style="color:#7dd3fc;">Phím Shift (hoặc nút 🔒 Camlock):</strong> Bật/Tắt khóa chuột kiểu Roblox — chỉ cần lia chuột để xoay camera 360° và ngắm hướng đánh, chuột phải đã được khóa hoàn toàn không mở menu web.<br/>
+            • <strong>WASD / Cần gạt:</strong> Di chuyển • <strong>Space / Phím 1 / Click Trái (khi Camlock):</strong> Đánh thường.<br/>
+            • <strong>Phím 2, 3, 4:</strong> Kỹ năng loài • <strong>Phím F:</strong> Bay • <strong>Phím C:</strong> Hồ sơ Loài & Đột Biến • <strong>Phím G:</strong> Sinh Sản tại Tổ.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Character, Species Tree & Bone Animator Modal -->
+  <div class="modal-backdrop" id="charModal">
+    <div class="modal-window">
+      <div class="modal-header">
+        <span class="modal-title">🧬 Hồ Sơ Sinh Vật, Cây Tiến Hoá Loài & Đột Biến Di Truyền</span>
+        <button class="ui-btn" id="btnCloseModal">✖ Đóng [C]</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="tab-btn active" data-tab="overview">📊 Tiến Hoá & Chỉ Số</button>
+        <button class="tab-btn" data-tab="genes">🦂 Loài & Đột Biến</button>
+        <button class="tab-btn" data-tab="studio">🎨 Bone Animator JSON</button>
+      </div>
+      <div class="modal-body" id="modalBodyContent"></div>
+    </div>
+  </div>
+
+  <!-- 2-Step Reproduction Modal (Bước 1: Chọn Loài Con -> Bước 2: Chọn 1 Trong 3 Đột Biến) -->
+  <div class="modal-backdrop" id="reproModal">
+    <div class="modal-window" style="max-width:860px;">
+      <div class="modal-header">
+        <span class="modal-title">🪺 Sinh Sản & Giải Mã Đột Biến Thế Hệ Mới</span>
+        <button class="ui-btn" id="btnCloseReproModal">✖ Hủy</button>
+      </div>
+      <div class="modal-body" id="reproModalBody"></div>
+    </div>
+  </div>
+
+  <script src="js/balance_config.js"></script>
+  <script src="js/combat_shapes.js"></script>
+  <script src="js/creature_data.js"></script>
+  <script src="js/species_venom.js"></script>
+  <script src="js/species_armor.js"></script>
+  <script src="js/animator_runtime.js"></script>
+  <script src="js/world_3d.js"></script>
+  <script src="js/evolution_genes.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
