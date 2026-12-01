@@ -1,39 +1,34 @@
 # CHANGELOG — Evo Gene Survival 3D
 
-## Bản dòng lai gen
+## Bản V3 — Đại Tu Cấy Ghép Sinh Sản, Thức Tỉnh Phi Sinh Vật Nguyên Tố, Boss Đa Kỹ Năng & JSON Chuẩn Studio v23
 
-- Thêm `js/hybrid_system.js`: cá thể chính dùng rig proto và phối đầu/thân/cánh từ bộ phận mở bằng nhiệm vụ săn. Bộ nhiệm vụ luôn có ba ô, làm mới mỗi 5 phút; hiếm/sử thi có hạn 10/15 phút.
-- Săn bọ cứng, bọ cạp, thú sừng, sinh vật bay và loài nhỏ khác để nhận bộ phận và điểm gen. Mở 7 bộ phận, tự gắn tối đa 3 kỹ năng chủ động, chọn hiệu ứng đánh thường; thêm các đòn Bay, Lao cánh, Tái sinh, Gầm đẩy lùi, Bào tử bùng nổ và Lao nhanh.
-- Thêm tổ nhà có cư dân và thủ lĩnh đồng tộc. Các tổ loài khác có thủ lĩnh và cư dân. Giống lai của player có ít nhất 2 kỹ năng chủ động sẽ được lưu; tối đa 3 giống lai gần nhất sinh tổ, cư dân và thủ lĩnh ở đời sau.
-- Sinh sản không chọn loài: EP về 0, mỗi lần sinh sản tăng 3,5% HP/ATK đến tối đa 50%; giữ gen, bộ phận và kỹ năng. Chết vẫn giữ 80% EP và toàn bộ điểm gen; mỗi đời sinh seed mới.
-- Bổ sung biến thể `Không Vũ Khí` trong GroupBlock `Weapon` của nhân vật gốc và dữ liệu JSON nhập lại Studio, không thay ID block/bone. Player và enemy đều ẩn vật cầm tay.
-- Cập nhật `index.html`, `css/style.css`, `js/app.js`, dữ liệu mẫu và hướng dẫn. Thêm `tests/hybrid_logic.js` và `tests/boot_stub.js` để kiểm tra vòng đời, lưu, ba nhiệm vụ, tổ/boss và giao diện khởi tạo.
+### 1. Sửa triệt để quy trình Mở Khóa Mẫu Phôi → Cấy Ghép Khi Sinh Sản
+- Tách bạch hoàn toàn `unlockedParts` (**Mẫu Phôi** nhận từ nhiệm vụ) với `equippedParts` & `graftedParts` (**Bộ Phận Đã Cấy** trong lúc Sinh Sản tại Tổ Nhà).
+- Hoàn thành nhiệm vụ chỉ cộng Điểm Gen và thêm Mẫu Phôi vào kho chờ; tuyệt đối **không** tự trang bị bộ phận, **không** mở sẵn kỹ năng chủ động trước khi sinh sản, và **không** tự gán kỹ năng vào 3 ô hành động.
+- Nâng cấp nhánh gen bị động (`upgradeGene`) yêu cầu người chơi đã từng cấy ít nhất 1 bộ phận thuộc họ gen nguồn tương ứng qua Sinh Sản.
+- Giao diện Sinh Sản (`#reproModal`) được thiết kế lại dạng thẻ trực quan cho phép chọn 1 Mẫu Phôi trong 4 khe (`Head`, `Body`, `Wings`, `Tail`) để cấy sang đời con.
 
-## Bản V2 trước đó
+### 2. Quái & Boss mạnh theo Người Chơi (`PowerScore` & `ThreatTier`)
+- Bổ sung `getPowerAssessment()` trong `js/hybrid_system.js` tính `PowerScore` dựa trên cấp trưởng thành hiện tại, số lần sinh sản tích lũy, số lượng & phẩm chất bộ phận đã cấy, kỹ năng chủ động đang gắn và tổng cấp đột biến gen.
+- Hệ số máu, sát thương, tốc độ chạy, kích thước và lượng EP thưởng của toàn bộ quái/Boss tự động tăng theo `PowerScore`, đảm bảo quái không còn bị yếu đi ngay cả khi người chơi vừa sinh sản về 0 EP.
 
-## 1. Nơi chứa hằng số cân bằng
-- **`js/balance_config.js`**: Tập trung toàn bộ các hằng số cân bằng của game:
-  - `BALANCE_CONFIG.REPRODUCTION`: Mốc EP đời hiện tại (`minLifeEP: 200`), ngưỡng độ no (`minHunger: 60`), bán kính đứng gần Tổ Sinh Sản (`nestRadius: 6.0`), thời gian không bị sát thương (`noDamageSeconds: 5.0`), số mẫu gen mở loài mới (`speciesUnlockSamples: 3`), số mẫu gen mở đột biến (`mutationSourceSamples: 2`), số đột biến bị động tối đa mang theo khi đổi loài (`maxPortableOnSwitch: 3`), và trần đột biến khi giữ loài (`maxMutationsSameSpecies: 5`).
-  - `BALANCE_CONFIG.AI_PURSUIT`: Thời gian gầm cảnh báo (`alertDuration: 0.6s`), kiên nhẫn tối đa theo hệ ăn (`omnivore: 8s`, `carnivore: 9s`, `apex: 14s`, nhân ngẫu nhiên `0.8–1.2`), cộng kiên nhẫn khi đánh trúng (`+1.5s`, trần `1.3×max`), thể lực đuổi (`100`, tiêu hao `14/giây`, hồi `20/giây`), thời gian thở dốc (`pantDuration: 3.0s`), tốc độ đuổi (`×1.05`), tầm phát hiện/mất dấu (`22m` / `28m`), giới hạn quãng đuổi từ điểm xuất phát (`30m`), thời gian hồi phục bỏ cuộc (`recoverDuration: 20s`, đánh lại chỉ còn `50%` kiên nhẫn), và ngưỡng máu bỏ chạy (`< 30% HP` chạy `8s`).
-  - `BALANCE_CONFIG.SKILLS`: Toàn bộ thông số hình dạng vùng đánh (`cone`, `circle`, `linear_projectile`, `arc_projectile`, `trap`, `dash_capsule`), sát thương (`atkMult`), thời gian ra đòn (`windup`), hồi chiêu (`cooldown`), thể lực (`staminaCost`), và hiệu ứng trạng thái cho 3 loài người chơi (`proto`, `venom`, `armor`) và quái AI.
+### 3. Kiểm soát chặt Spawn Quái & Dây Xích Lãnh Thổ
+- Khóa trần cứng quần thể `populationCap: 24`, mục tiêu quái lang thang `roamingTarget: 9`, tối đa `3` con mỗi loài, tối đa `3` quái trong cụm bán kính `28m`, và vùng an toàn `24m` quanh Tổ Nhà.
+- Gắn neo lãnh thổ `homeAnchor` cho toàn bộ Boss và cư dân canh tổ (`12m` tuần tra, `26m` truy đuổi tối đa rồi tự rút về tổ), chấm dứt tình trạng quái spawn mất kiểm soát hoặc dồn cục ở giữa bản đồ.
 
-## 2. Danh sách file đã thêm mới và chỉnh sửa
-### File thêm mới (Prompt A & Prompt B)
-- `js/balance_config.js`: Bảng thông số cân bằng tập trung.
-- `js/combat_shapes.js`: Các hàm kiểm tra va chạm hình học trên mặt phẳng XZ (`hitCircle`, `hitCone`, `hitCapsule`).
-- `tests/combat_shapes.html`: Trang kiểm thử tự động các ca biên cho `hitCone`, `hitCapsule`, `hitCircle`.
-- `js/species_venom.js` & `assets/species_venom_project.json` & `assets/species_venom_meta.json`: Gói bộ xương, 13 ảnh PNG riêng, animation `Sweep` (quét đuôi) và tọa độ `muzzle` cho loài **Bọ Cạp Độc Đầm Lầy (`venom`)**.
-- `js/species_armor.js` & `assets/species_armor_project.json` & `assets/species_armor_meta.json`: Gói bộ xương, 13 ảnh PNG riêng, 3 animation mới (`Dash`, `Throw`, `Stomp`) và tọa độ `muzzle` cho loài **Giáp Thú Sừng Đá (`armor`)**.
-- `assets/species_proto_meta.json`: Tọa độ `muzzle` và bán kính chân cho loài khởi đầu **Nguyên Thuỷ (`proto`)**.
-- `CHANGELOG.md`: Tài liệu liệt kê thay đổi và cấu trúc cân bằng.
+### 4. Nâng cấp Boss Thủ Lĩnh Đa Kỹ Năng & Cuồng Nộ
+- Tăng chỉ số Thủ Lĩnh (`HP ×3.8`, `ATK ×1.75`) và bổ sung cơ chế **Cuồng Nộ Giai Đoạn 2** ở ngưỡng `≤ 55% HP` (`+28% ATK`, `+18% Tốc độ`, giảm `32%` hồi chiêu).
+- Bổ sung các hình thái chiêu thức mới (`fan_projectiles`, `meteor_barrage`, `leap_slam`, `shield_burst`, `spawnFlamePool`, `shockChain`) và bộ xoay chiêu đa tầm đánh cho từng loài Boss cùng Giống Lai đã lưu.
+- Thêm **Thanh Máu Boss (`#bossHudBanner`)** kèm hiển thị Lá Chắn ở chính giữa phía trên màn hình.
 
-### File đã nâng cấp
-- `js/animator_runtime.js`: Nạp trước (`preload`) cả 3 gói bộ xương loài (`proto`, `venom`, `armor`) khi khởi động, hỗ trợ fallback `GroupBlock` khi chưa có gói riêng, tự động rơi về `Attack` nếu thiếu animation, và tính điểm xuất phát đạn/telegraph từ `muzzle`.
-- `js/evolution_genes.js`:
-  - Thay hệ GP cũ bằng `SPECIES_CATALOG` (3 loài chơi được + tắt cờ `enabled: false` cho loài bay/quang trùng) và `MUTATION_CATALOG` (4 đột biến `portable` mang theo mọi loài + 4 đột biến gắn riêng loài `venom`/`armor`).
-  - Tách biệt `samples[geneKey]` (mẫu gen thu trong đời hiện tại, mất khi chết) và `inheritedMutations` (đột biến đã giải mã qua sinh sản, giữ nguyên khi chết).
-  - Triển khai quy trình Sinh Sản 2 bước và đổi khóa lưu sang `EVO_GENE_SURVIVAL_3D_SAVE_V2` (tự động bỏ qua save V1 và báo toast).
-- `js/app.js`:
-  - Hệ thống Telegraph cảnh báo dưới đất có `windup` cho mọi đòn đánh của người chơi và quái; đạn thẳng để lại vùng độc (`groundZone`), đạn cong parabol (`arcProjectile`), bẫy mìn (`trap`), và dash thật qua nhiều frame (`hitCapsule`).
-  - Chuỗi trạng thái AI hữu hạn (`wander/forage → alert → chase → panting/disengage → recover`), `omnivore` chỉ phản công khi bị đánh, và phím `F3` bật/tắt lớp debug AI.
-- `index.html` & `css/style.css`: Giao diện Modal Sinh Sản 2 bước, Tab 2 đổi thành `"Loài & Đột Biến"`, và hiển thị rõ lý do thiếu điều kiện trên nút Sinh Sản.
+### 5. Mở rộng Cơ Chế Game, Khe `Tail` & 3 Loài Phi Sinh Vật Nguyên Tố
+- Mở rộng lên **15 bộ phận lai** qua **4 khe cơ thể (`Head`, `Body`, `Wings`, `Tail`)**, **12 nhánh đột biến gen bị động**, và **17 nhiệm vụ xoay vòng**.
+- Thêm 3 thực thể **Phi Sinh Vật Nguyên Tố** tự động trồi Tổ Nguyên Tố lên bản đồ khi người chơi đạt ngưỡng `Bậc Nguy Hiểm`:
+  - **Ếch Lửa Dung Nham (`magma_frog` — Bậc 2+)**: phun lửa hình nón để lại thảm dung nham cháy, ném cầu lửa và nhảy dậm dung nham.
+  - **Cự Thạch Băng Giá (`frost_golem` — Bậc 3+)**: bắn quạt 5 mảnh băng gây cộng dồn **Tê Cóng → Đóng Băng** và bật **Khiên Băng Phản Chấn**.
+  - **Tinh Linh Bão Điện (`storm_construct` — Bậc 4+)**: lướt tia chớp xuyên mục tiêu, phóng **Hồ Quang Điện Giật** nảy lan và triệu hồi **Mưa Thiên Lôi**.
+- Tái tạo bảng thiết kế chi tiết 7 sheet tại `docs/co_che_dong_lai_gen.xlsx`.
+
+### 6. Vẽ lại 74 Ảnh Sprite PNG & Xuất Lại Toàn Bộ JSON Theo Chuẩn `Bone_Animator_Studio.html` (v23)
+- Bổ sung `tests/build_studio_assets.js` dựng lại toàn bộ 74 sprite bộ phận 4 hướng có đổ bóng khối 3D và hiệu ứng phát sáng nguyên tố trong `assets/sprites/`.
+- Xuất mới `assets/evo_creature_studio_project.json`, `assets/species_armor_project.json`, `assets/species_venom_project.json`, `js/creature_data.js`, `js/species_armor.js`, `js/species_venom.js` khớp tuyệt đối chuẩn `BoneAnimatorStudioWeb` v2 của `Bone_Animator_Studio.html` (đủ khóa `{x, y, a, l, ease}`, `ZWorld 126..174`, `GroupBlocks` độc lập không trùng ID block).

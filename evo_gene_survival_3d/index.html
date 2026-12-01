@@ -58,6 +58,7 @@
       <div class="seed-line" id="hudSeedLine">Seed: EVO-G1-000000</div>
       <div class="biome-line" id="hudBiomeLine">Vùng: Thảo Nguyên Sinh Khí</div>
       <div class="weather-line" id="hudWeatherLine">Mùa Sinh Sôi (Nở Hoa)</div>
+      <div class="threat-line" id="hudThreatLine">Uy áp: Bậc 1 • Quái ×1.00</div>
     </div>
     <div class="top-btn-group">
       <button class="ui-btn" id="btnHomeMenu" title="Mở Trang Chính">🏠 Trang Chính</button>
@@ -66,6 +67,18 @@
       <button class="ui-btn btn-gene" id="btnOpenCharModal">🧬 Cá thể lai & Gen [C]</button>
       <button class="ui-btn btn-reproduce" id="btnReproduce" disabled>🪺 Sinh Sản (0/200 EP)</button>
       <button class="ui-btn" id="btnResetLineage" title="Khởi tạo lại từ Thế hệ 1">🔄 Chơi Lại</button>
+    </div>
+  </div>
+
+  <!-- Boss Encounter Health Bar (Top Center) -->
+  <div class="boss-hud-banner" id="bossHudBanner" style="display:none;">
+    <div class="boss-hud-top">
+      <span id="bossHudName">👑 Thủ lĩnh</span>
+      <span id="bossHudHpText">0/0</span>
+    </div>
+    <div class="boss-hud-track">
+      <div class="boss-hud-fill" id="bossHudFill" style="width:100%;"></div>
+      <div class="boss-hud-shield" id="bossHudShield" style="width:0%;"></div>
     </div>
   </div>
 
@@ -157,7 +170,7 @@
           <div style="font-size:11.5px; color:#cbd5e1; line-height:1.55;">
             • <strong style="color:#7dd3fc;">Phím Shift (hoặc nút 🔒 Camlock):</strong> Bật/Tắt khóa chuột kiểu Roblox — chỉ cần lia chuột để xoay camera 360° và ngắm hướng đánh, chuột phải đã được khóa hoàn toàn không mở menu web.<br/>
             • <strong>WASD / Cần gạt:</strong> Di chuyển • <strong>Space / Phím 1 / Click Trái (khi Camlock):</strong> Đánh thường.<br/>
-            • <strong>Phím 2, 3, 4:</strong> Kỹ năng tự gắn • <strong>Phím F:</strong> Bay khi có cánh và kỹ năng Bay • <strong>Phím C:</strong> Hồ sơ cá thể lai • <strong>Phím G:</strong> Sinh sản tại tổ nhà.
+            • <strong>Phím 2, 3, 4:</strong> Kỹ năng đã gán trong Hồ sơ • <strong>Phím F:</strong> Bay khi có cánh và kỹ năng Bay • <strong>Phím C:</strong> Hồ sơ cá thể lai • <strong>Phím G:</strong> Sinh sản tại tổ nhà.
           </div>
         </div>
       </div>

@@ -188,6 +188,132 @@ html, body {
   margin-top: 2px;
 }
 
+.world-card .threat-line {
+  color: #fda4af;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
+/* Boss Encounter Top-Center Banner */
+.boss-hud-banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  width: min(440px, 46vw);
+  background: rgba(18, 10, 24, 0.90);
+  border: 1.5px solid rgba(244, 63, 94, 0.65);
+  border-radius: 12px;
+  padding: 7px 12px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.boss-hud-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fecdd3;
+  margin-bottom: 4px;
+}
+
+.boss-hud-track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  background: rgba(15, 23, 42, 0.9);
+  border-radius: 99px;
+  overflow: hidden;
+  border: 1px solid rgba(251, 113, 133, 0.35);
+}
+
+.boss-hud-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #be123c, #fb7185, #f97316);
+  transition: width 0.15s ease-out;
+}
+
+.boss-hud-shield {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: rgba(56, 189, 248, 0.65);
+  pointer-events: none;
+}
+
+/* Implant Cards & Blueprint Status Badges */
+.implant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+
+.implant-card {
+  background: rgba(11, 24, 36, 0.92);
+  border: 2px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+}
+
+.implant-card:hover {
+  border-color: #5eead4;
+  transform: translateY(-1px);
+}
+
+.implant-card.selected {
+  border-color: #2dd4bf;
+  background: rgba(13, 148, 136, 0.24);
+  box-shadow: 0 0 16px rgba(45, 212, 191, 0.32);
+}
+
+.implant-card.elemental {
+  border-color: rgba(249, 115, 22, 0.55);
+}
+
+.implant-card.elemental.selected {
+  border-color: #fb923c;
+  background: rgba(154, 52, 18, 0.28);
+  box-shadow: 0 0 16px rgba(249, 115, 22, 0.35);
+}
+
+.badge-status {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+
+.badge-grafted {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.badge-blueprint {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.badge-locked {
+  background: rgba(51, 65, 85, 0.55);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
 .top-btn-group {
   display: flex;
   flex-wrap: wrap;

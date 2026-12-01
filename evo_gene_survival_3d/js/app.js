@@ -32,15 +32,18 @@
       this.cameraDrag = { active: false, lastX: 0, lastY: 0, id: null };
 
       // Active combat entities
-      this.telegraphs = [];       // Windup telegraphs on ground before damage fires
-      this.linearProjectiles = []; // Straight projectiles (Phun Độc, Phun Nọc)
-      this.arcProjectiles = [];    // Parabolic boulders (Quăng Đá)
-      this.groundZones = [];       // Toxic pools left by Phun Độc
-      this.traps = [];             // Spore mines (Bẫy Bào Tử)
+      this.telegraphs = [];        // Windup telegraphs on ground before damage fires
+      this.linearProjectiles = []; // Straight & fan projectiles
+      this.arcProjectiles = [];    // Parabolic boulders & meteors
+      this.groundZones = [];       // Elemental pools (poison / fire)
+      this.traps = [];             // Spore & magma mines
       this.particles = [];
+      this.lightningArcs = [];     // Visual chain lightning bolts
 
       this.debugF3 = false;
       this.activeModalTab = "overview";
+      this.selectedBreedImplant = "";
+      this.lastAwakenedTier = 1;
 
 
       this.camlockEnabled = false;
@@ -111,14 +114,22 @@
         hurtFlashTimer: 0,
         isDead: false,
 
-        // Status Effects & True Multi-frame Dash state
-        poisonStacks: [], // Array of { dmgPerSec, remaining } up to maxStacks (3)
+        // Status Effects, Elemental Stacks, Shields & Dash/Leap state
+        poisonStacks: [],
         poisonTickAcc: 0,
+        burnStacks: [],
+        burnTickAcc: 0,
+        frostStacks: [],
+        shieldHp: 0,
+        shieldTimer: 0,
+        cryoShieldCd: 0,
+        overchargeTimer: 0,
         slowTimer: 0,
         slowPct: 0,
         rootTimer: 0,
         stunTimer: 0,
-        dashState: null, // { vx, vz, remaining, skillDef, hitSet }
+        dashState: null,
+        leapState: null,
       };
 
       this.telegraphs = [];
@@ -126,82 +137,313 @@
       this.arcProjectiles = [];
       this.groundZones = [];
       this.traps = [];
+      this.lightningArcs = [];
+    }
+
+    findDrySpotAround(angle, baseRadius, rng) {
+      let x = Math.cos(angle) * baseRadius;
+      let z = Math.sin(angle) * baseRadius;
+      for (let attempt = 0; attempt < 18; attempt++) {
+        const a = angle + attempt * 0.34 + (rng ? (rng() - 0.5) * 0.12 : 0);
+        const r = Math.min(this.world.WORLD_RADIUS - 16, baseRadius + attempt * 3.2);
+        const tx = Math.cos(a) * r;
+        const tz = Math.sin(a) * r;
+        const ty = this.world.getTerrainHeight(tx, tz);
+        const tooCloseNest = this.world.nests.some((n) => Math.hypot(tx - n.x, tz - n.z) < 20);
+        if (ty > this.world.WATER_LEVEL + 0.45 && !tooCloseNest) {
+          x = tx;
+          z = tz;
+          break;
+        }
+      }
+      return { x, z, y: this.world.getTerrainHeight(x, z) };
+    }
+
+    spawnElementalNestsForTier(tier, silent = false) {
+      const templates = window.AI_SPECIES_TEMPLATES.filter((t) => t.enabled !== false);
+      const elementalDefs = [
+        { spId: "magma_frog", reqTier: B.FAUNA.elementalUnlockTiers.magma_frog, nestId: "elem_nest_magma", nestName: "🔥 Miệng Núi Lửa Ếch Nhiệt Nham", owner: "Ếch Dung Nham", angle: 2.65, radius: 66 },
+        { spId: "frost_golem", reqTier: B.FAUNA.elementalUnlockTiers.frost_golem, nestId: "elem_nest_frost", nestName: "❄️ Đài Tinh Thể Golem Băng", owner: "Golem Băng Tinh", angle: 4.45, radius: 78 },
+        { spId: "storm_construct", reqTier: B.FAUNA.elementalUnlockTiers.storm_construct, nestId: "elem_nest_storm", nestName: "⚡ Trụ Lôi Quang Cổ Đại", owner: "Thực Thể Lôi Quang", angle: 0.95, radius: 86 },
+      ];
+
+      for (const def of elementalDefs) {
+        if (tier < def.reqTier) continue;
+        if (this.world.nests.some((n) => n.id === def.nestId)) continue;
+        const tpl = templates.find((t) => t.speciesId === def.spId);
+        if (!tpl) continue;
+
+        // Giữ nghiêm trần cứng populationCap: nếu chạm trần thì thu hồi bớt quái roamer xa nhất để nhường chỗ cho Tổ Nguyên Tố
+        while (this.creatures.length + 2 > B.FAUNA.populationCap) {
+          const roamerIdx = this.creatures.findIndex((c) => c.isRoamer);
+          if (roamerIdx === -1) break;
+          this.creatures.splice(roamerIdx, 1);
+        }
+        if (this.creatures.length + 1 > B.FAUNA.populationCap) break;
+
+        const pos = this.findDrySpotAround(def.angle, def.radius, this.world.rng);
+        const nest = {
+          id: def.nestId,
+          x: pos.x,
+          z: pos.z,
+          y: pos.y,
+          name: def.nestName,
+          owner: def.owner,
+          isHome: false,
+          isElemental: true,
+        };
+        this.world.nests.push(nest);
+
+        const boss = this.createAICreatureInstance(tpl, pos.x + 3.5, pos.z + 1.5, `boss_${def.spId}`, this.world.rng);
+        boss.isBoss = true;
+        boss.name = `Thủ lĩnh ${tpl.name}`;
+        boss.maxHp = Math.round(boss.maxHp * B.FAUNA.bossHpMultiplier);
+        boss.hp = boss.maxHp;
+        boss.atk = Math.round(boss.atk * B.FAUNA.bossAtkMultiplier);
+        boss.scale = Math.min(1.68, boss.scale * 1.34);
+        boss.diet = "apex";
+        boss.nestId = nest.id;
+        boss.homeAnchor = { x: pos.x, z: pos.z };
+        this.creatures.push(boss);
+
+        if (this.creatures.length < B.FAUNA.populationCap) {
+          const guard = this.createAICreatureInstance(tpl, pos.x - 3.5, pos.z - 2.5, `guard_${def.spId}_0`, this.world.rng);
+          guard.nestId = nest.id;
+          guard.homeAnchor = { x: pos.x, z: pos.z };
+          this.creatures.push(guard);
+        }
+
+        if (!silent) {
+          this.pushToast(
+            `🌋 DỊ BIẾN BẬC ${def.reqTier}: [${def.owner}] phi sinh vật đã xuất hiện tại ${def.nestName}!`,
+            "#f97316"
+          );
+        }
+      }
     }
 
     spawnAIFauna() {
       this.creatures = [];
+      this.nextRoamerId = 0;
+      this.nextRoamerAt = this.simTime + B.FAUNA.respawnInterval;
       const rng = this.world.rng;
+      const power = this.evo.getPowerAssessment();
+      this.lastAwakenedTier = power.threatTier;
+
       const templates = window.AI_SPECIES_TEMPLATES.filter((t) => t.enabled !== false);
+      this.world.nests = this.world.nests.filter(
+        (n) => !n.id.startsWith("saved_nest_") && !n.id.startsWith("elem_nest_")
+      );
       this.world.nests.forEach((n, i) => {
         n.isHome = i === 0;
-        n.owner = i === 0 ? 'Dòng lai của bạn' : ['Bọ cứng', 'Bọ cạp', 'Thú sừng'][i - 1];
+        n.owner = i === 0 ? "Dòng lai của bạn" : ["Giáp Thú Sừng", "Bọ Cạp Độc", "Thú Sừng Săn Mồi"][i - 1];
       });
 
-      for (let i = 0; i < 28; i++) {
-        const tpl = templates[i % templates.length];
-        const angle = rng() * Math.PI * 2;
-        const dist = 18 + rng() * (this.world.WORLD_RADIUS - 28);
-        const x = Math.cos(angle) * dist;
-        const z = Math.sin(angle) * dist;
-        this.creatures.push(this.createAICreatureInstance(tpl, x, z, `ai_${i}`, rng));
-      }
-      const guards = ['armored_beetle', 'venom_stalker', 'horn_predator'].map(id => templates.find(t => t.speciesId === id));
+      // 1. 3 Tổ Loài Hoang Dã Sinh Học (1 Thủ lĩnh + 1 Hộ vệ mỗi tổ, neo chặt lãnh thổ tổ)
+      const guards = ["armored_beetle", "venom_stalker", "horn_predator"].map((id) =>
+        templates.find((t) => t.speciesId === id)
+      );
       for (let i = 1; i < this.world.nests.length; i++) {
         const n = this.world.nests[i];
         const tpl = guards[(i - 1) % guards.length];
-        const boss = this.createAICreatureInstance(tpl, n.x + 4, n.z + 2, `boss_${i}`, rng);
-        boss.isBoss = true; boss.name = `Thủ lĩnh ${tpl.name}`;
-        boss.maxHp = Math.round(boss.maxHp * 3.2); boss.hp = boss.maxHp;
-        boss.atk = Math.round(boss.atk * 1.5); boss.scale = Math.min(1.6, boss.scale * 1.36);
-        boss.diet = 'apex'; this.creatures.push(boss);
-        for (let j = 0; j < 2; j++) {
-          const guard = this.createAICreatureInstance(tpl, n.x - 3 + j * 4, n.z - 4, `guard_${i}_${j}`, rng);
-          guard.nestId = n.id; this.creatures.push(guard);
-        }
+        if (!tpl) continue;
+        const boss = this.createAICreatureInstance(tpl, n.x + 3.5, n.z + 2, `boss_${i}`, rng);
+        boss.isBoss = true;
+        boss.name = `Thủ lĩnh ${tpl.name}`;
+        boss.maxHp = Math.round(boss.maxHp * B.FAUNA.bossHpMultiplier);
+        boss.hp = boss.maxHp;
+        boss.atk = Math.round(boss.atk * B.FAUNA.bossAtkMultiplier);
+        boss.scale = Math.min(1.65, boss.scale * 1.35);
+        boss.diet = "apex";
+        boss.nestId = n.id;
+        boss.homeAnchor = { x: n.x, z: n.z };
+        this.creatures.push(boss);
+
+        const guard = this.createAICreatureInstance(tpl, n.x - 3, n.z - 3.5, `guard_${i}_0`, rng);
+        guard.nestId = n.id;
+        guard.homeAnchor = { x: n.x, z: n.z };
+        this.creatures.push(guard);
       }
+
+      // 2. Tối đa 3 Tổ Giống Lai Đã Lưu từ các thế hệ trước (Thủ lĩnh dùng trọn bộ kỹ năng đã lưu!)
       for (const [i, saved] of this.evo.savedSpecies.entries()) {
-        const angle = 1.2 + i * 2.1, r = 32 + i * 16;
-        let x = Math.cos(angle) * r, z = Math.sin(angle) * r;
-        for (let attempt = 0; attempt < 14 && this.world.getTerrainHeight(x, z) <= this.world.WATER_LEVEL + .4; attempt++) {
-          const a = angle + attempt * .36, d = r + attempt * 3;
-          x = Math.cos(a) * d; z = Math.sin(a) * d;
-        }
-        const nest = { id: `saved_nest_${i}`, x, z, y: this.world.getTerrainHeight(x, z), name: `Tổ ${saved.name}`, owner: saved.name, isHome: false };
+        if (this.creatures.length + 2 > B.FAUNA.populationCap - 2) break;
+        const pos = this.findDrySpotAround(1.25 + i * 2.05, 38 + i * 16, rng);
+        const nest = {
+          id: `saved_nest_${i}`,
+          x: pos.x,
+          z: pos.z,
+          y: pos.y,
+          name: `Tổ ${saved.name}`,
+          owner: saved.name,
+          isHome: false,
+        };
         this.world.nests.push(nest);
-        const usable = saved.skills.find(id => B.SKILLS[id] && !['flight', 'heal'].includes(B.SKILLS[id].shape));
-        const tpl = { ...guards[i % guards.length], speciesId: saved.id, rigSpeciesId: 'proto', name: saved.name, variants: { ...saved.variants, Weapon: 'Không Vũ Khí' }, specialSkillId: usable || null };
-        const boss = this.createAICreatureInstance(tpl, x + 4, z + 1, `boss_saved_${i}`, rng);
-        boss.isBoss = true; boss.name = `Thủ lĩnh ${saved.name}`;
-        boss.maxHp = Math.round(boss.maxHp * (3 + Math.min(2, saved.bossLevel * .15))); boss.hp = boss.maxHp;
-        boss.atk = Math.round(boss.atk * 1.5); boss.diet = 'apex'; boss.scale = Math.min(1.65, boss.scale * 1.3);
+
+        const combatSkills = (saved.skills || []).filter(
+          (id) => B.SKILLS[id] && !["flight", "heal", "overcharge"].includes(B.SKILLS[id].shape)
+        );
+        const tpl = {
+          ...guards[i % guards.length],
+          speciesId: saved.id,
+          rigSpeciesId: "proto",
+          name: saved.name,
+          variants: { ...saved.variants, Weapon: "Không Vũ Khí" },
+          specialSkillId: combatSkills[0] || "boss_stomp",
+        };
+
+        const boss = this.createAICreatureInstance(tpl, pos.x + 3.5, pos.z + 1.5, `boss_saved_${i}`, rng);
+        boss.isBoss = true;
+        boss.name = `Thủ lĩnh ${saved.name}`;
+        boss.bossSkillPool = combatSkills.length ? [...combatSkills, "boss_stomp"] : ["boss_stomp", "boss_charge"];
+        const lvlScale = B.FAUNA.bossHpMultiplier + Math.min(1.8, (Number(saved.bossLevel) || 1) * 0.16);
+        boss.maxHp = Math.round(boss.maxHp * lvlScale);
+        boss.hp = boss.maxHp;
+        boss.atk = Math.round(boss.atk * B.FAUNA.bossAtkMultiplier);
+        boss.diet = "apex";
+        boss.scale = Math.min(1.66, boss.scale * 1.32);
+        boss.nestId = nest.id;
+        boss.homeAnchor = { x: pos.x, z: pos.z };
         this.creatures.push(boss);
-        for (let j = 0; j < 2; j++) {
-          const kin = this.createAICreatureInstance(tpl, x - 3 + j * 3, z - 4, `saved_kin_${i}_${j}`, rng);
-          kin.nestId = nest.id; this.creatures.push(kin);
-        }
+
+        const kin = this.createAICreatureInstance(tpl, pos.x - 3, pos.z - 3.5, `saved_kin_${i}_0`, rng);
+        kin.nestId = nest.id;
+        kin.homeAnchor = { x: pos.x, z: pos.z };
+        this.creatures.push(kin);
       }
-      // Home creatures share the player's current body, and do not attack their kin.
+
+      // 3. Tổ Nhà của dòng lai (1 Thủ lĩnh đồng tộc + 1 Cá thể đồng tộc)
       const home = this.world.nests[0];
-      if (home) for (let i = 0; i < 2; i++) {
-        const tpl = { ...templates[0], name: 'Cùng dòng lai', rigSpeciesId: 'proto', variants: this.evo.getPlayerGroupBlockVariants(), diet: 'herbivore' };
-        const ally = this.createAICreatureInstance(tpl, home.x + 2 + i * 3, home.z - 3, `home_kin_${i}`, rng);
-        ally.isKin = true; ally.nestId = home.id; this.creatures.push(ally);
-      }
       if (home) {
-        const tpl = { ...templates[0], name: 'Thủ lĩnh dòng lai', rigSpeciesId: 'proto', variants: this.evo.getPlayerGroupBlockVariants(), diet: 'herbivore' };
-        const boss = this.createAICreatureInstance(tpl, home.x - 4, home.z + 2, 'home_boss', rng);
-        boss.isKin = true; boss.isBoss = true; boss.nestId = home.id;
-        boss.maxHp *= 3; boss.hp = boss.maxHp; boss.scale *= 1.3;
-        this.creatures.push(boss);
+        const allyTpl = {
+          ...templates[0],
+          name: "Cùng dòng lai",
+          rigSpeciesId: "proto",
+          variants: this.evo.getPlayerGroupBlockVariants(),
+          diet: "herbivore",
+        };
+        const ally = this.createAICreatureInstance(allyTpl, home.x + 2.8, home.z - 2.8, "home_kin_0", rng);
+        ally.isKin = true;
+        ally.nestId = home.id;
+        ally.homeAnchor = { x: home.x, z: home.z };
+        this.creatures.push(ally);
+
+        const homeBoss = this.createAICreatureInstance(
+          { ...allyTpl, name: "Thủ lĩnh dòng lai" },
+          home.x - 3.2,
+          home.z + 2.2,
+          "home_boss",
+          rng
+        );
+        homeBoss.isKin = true;
+        homeBoss.isBoss = true;
+        homeBoss.nestId = home.id;
+        homeBoss.homeAnchor = { x: home.x, z: home.z };
+        homeBoss.maxHp *= 3;
+        homeBoss.hp = homeBoss.maxHp;
+        homeBoss.scale *= 1.28;
+        this.creatures.push(homeBoss);
+      }
+
+      // 4. Triệu hồi Tổ Phi Sinh Vật / Nguyên Tố nếu Player đã đạt ngưỡng Bậc Nguy Hiểm
+      this.spawnElementalNestsForTier(power.threatTier, true);
+
+      // 5. Quái Hoang Dã Lang Thang (Roamers) — tuân thủ nghiêm trần cứng & mật độ vùng
+      const eligibleRoamers = templates.filter((t) => (t.minThreatTier || 1) <= power.threatTier);
+      const maxRoamersToSpawn = Math.max(
+        0,
+        Math.min(B.FAUNA.roamingTarget, B.FAUNA.populationCap - this.creatures.length)
+      );
+      for (let i = 0; i < maxRoamersToSpawn; i++) {
+        this.spawnRoamer(eligibleRoamers[i % eligibleRoamers.length], 24);
+      }
+
+      this.scaleEnemyStats();
+    }
+
+    spawnRoamer(template, minPlayerDistance) {
+      if (!template) return false;
+      if (this.creatures.length >= B.FAUNA.populationCap) return false;
+      const roamers = this.creatures.filter((c) => c.isRoamer);
+      if (roamers.length >= B.FAUNA.roamingTarget) return false;
+      const sameSpeciesCount = roamers.filter((c) => c.speciesId === template.speciesId).length;
+      if (sameSpeciesCount >= B.FAUNA.maxPerSpecies) return false;
+
+      const rng = this.world.rng;
+      const home = this.world.nests.find((n) => n.isHome);
+
+      for (let attempt = 0; attempt < 22; attempt++) {
+        const angle = rng() * Math.PI * 2;
+        const distance = 20 + Math.sqrt(rng()) * (this.world.WORLD_RADIUS - 28);
+        const x = Math.cos(angle) * distance;
+        const z = Math.sin(angle) * distance;
+
+        if (Math.hypot(x - this.player.x, z - this.player.z) < minPlayerDistance) continue;
+        if (home && template.diet !== "herbivore" && Math.hypot(x - home.x, z - home.z) < B.FAUNA.homeSafeRadius) {
+          continue;
+        }
+        if (this.world.nests.some((n) => Math.hypot(x - n.x, z - n.z) < 12)) continue;
+        if (!template.isFlier && this.world.getTerrainHeight(x, z) <= this.world.WATER_LEVEL + 0.1) continue;
+        if (this.creatures.some((c) => Math.hypot(x - c.x, z - c.z) < B.FAUNA.minCreatureSpacing)) continue;
+
+        // Kiểm tra mật độ cục bộ không vượt quá maxClusterCount trong bán kính 28m
+        const nearbyCount = this.creatures.filter(
+          (c) => !c.isKin && Math.hypot(x - c.x, z - c.z) <= B.FAUNA.localClusterRadius
+        ).length;
+        if (nearbyCount >= B.FAUNA.maxClusterCount) continue;
+
+        const creature = this.createAICreatureInstance(template, x, z, `wild_${this.nextRoamerId++}`, rng);
+        creature.isRoamer = true;
+        this.creatures.push(creature);
+        return true;
+      }
+      return false;
+    }
+
+    /**
+     * Tăng sức mạnh toàn bộ Quái & Thủ lĩnh bám sát PowerScore (Cấp trưởng thành, Số lần sinh sản,
+     * Bộ phận sinh học/nguyên tố đã cấy, Kỹ năng chủ động và Cấp nhánh gen bị động của Player).
+     */
+    scaleEnemyStats() {
+      const power = this.evo.getPowerAssessment();
+      if (power.threatTier > (this.lastAwakenedTier || 1)) {
+        this.lastAwakenedTier = power.threatTier;
+        this.spawnElementalNestsForTier(power.threatTier, false);
+        this.missions?.tick(Date.now());
+        this.renderMissionPanel?.();
+      }
+
+      for (const c of this.creatures) {
+        if (c.isKin) continue;
+        c.unscaledHp ??= c.maxHp;
+        c.unscaledAtk ??= c.atk;
+        c.unscaledPoison ??= c.poisonAtk || 0;
+        c.unscaledBurn ??= c.burnAtk || 0;
+        c.unscaledSpeed ??= c.speed;
+        c.unscaledScale ??= c.scale;
+        c.unscaledEpDrop ??= c.epDrop;
+
+        const nextMaxHp = Math.max(10, Math.round(c.unscaledHp * power.hpMult));
+        if (nextMaxHp !== c.maxHp) {
+          const ratio = c.maxHp > 0 ? c.hp / c.maxHp : 1;
+          c.maxHp = nextMaxHp;
+          c.hp = Math.max(1, Math.round(nextMaxHp * ratio));
+        }
+        c.atk = Math.max(2, Math.round(c.unscaledAtk * power.atkMult));
+        c.poisonAtk = Number((c.unscaledPoison * power.atkMult).toFixed(2));
+        c.burnAtk = Number((c.unscaledBurn * power.atkMult).toFixed(2));
+        c.speed = Number((c.unscaledSpeed * power.speedMult).toFixed(2));
+        c.scale = Number(Math.min(1.75, c.unscaledScale + (c.isBoss ? power.scaleBonus * 0.5 : power.scaleBonus)).toFixed(2));
+        c.epDrop = Math.round(c.unscaledEpDrop * power.epMult);
       }
     }
 
     createAICreatureInstance(tpl, x, z, id, rngFn = Math.random) {
       const y = this.world.getTerrainHeight(x, z);
-      const sizeVar = Number((tpl.baseScale * (0.92 + rngFn() * 0.2)).toFixed(2));
-      const maxHp = Math.round(tpl.baseHp * (0.92 + rngFn() * 0.2));
+      const sizeVar = Number((tpl.baseScale * (0.93 + rngFn() * 0.16)).toFixed(2));
+      const maxHp = Math.round(tpl.baseHp * (0.94 + rngFn() * 0.14));
 
-      const pBase = B.AI_PURSUIT.patienceMax[tpl.diet] || 8.0;
+      const pBase = B.AI_PURSUIT.patienceMax[tpl.diet] || 8.5;
       const [pMin, pMax] = B.AI_PURSUIT.patienceRandomRange;
       const pMult = pMin + rngFn() * (pMax - pMin);
       const patienceMax = Number((pBase * pMult).toFixed(2));
@@ -211,6 +453,7 @@
         isPlayer: false,
         speciesId: tpl.speciesId,
         rigSpeciesId: tpl.rigSpeciesId || "proto",
+        isElemental: !!tpl.isElemental,
         name: tpl.name,
         diet: tpl.diet,
         x,
@@ -224,12 +467,16 @@
         maxHp,
         atk: tpl.baseAtk,
         poisonAtk: tpl.poisonAtk || 0,
+        burnAtk: tpl.burnAtk || 0,
         speed: tpl.speed,
         isFlier: !!tpl.isFlier,
-        flightAltitude: tpl.isFlier ? 2.5 : 0,
+        flightAltitude: tpl.isFlier ? 2.6 : 0,
         epDrop: tpl.epDrop,
         geneDrop: tpl.geneDrop,
         specialSkillId: tpl.specialSkillId || null,
+        secondarySkillId: tpl.secondarySkillId || null,
+        bossSkillPool: null,
+        homeAnchor: null,
         variants: { ...tpl.variants },
         tint: tpl.tint,
         animName: "Idle",
@@ -237,8 +484,6 @@
         animTimer: 0,
         actionLockTimer: 0,
 
-        // Step 2: Finite Pursuit State Machine
-        // States: 'wander' | 'forage' | 'alert' | 'chase' | 'panting' | 'disengage' | 'recover' | 'flee'
         aiState: "wander",
         aiTimer: 1.0 + rngFn() * 2.5,
         stateTimer: 0,
@@ -251,16 +496,21 @@
         provokedByPlayer: false,
 
         attackCd: 0,
-        specialSkillCd: 2.0 + rngFn() * 2.0,
+        specialSkillCd: 1.6 + rngFn() * 1.8,
 
-        // Status Effects & Dash
         poisonStacks: [],
         poisonTickAcc: 0,
+        burnStacks: [],
+        burnTickAcc: 0,
+        frostStacks: [],
+        shieldHp: 0,
+        shieldTimer: 0,
         slowTimer: 0,
         slowPct: 0,
         rootTimer: 0,
         stunTimer: 0,
         dashState: null,
+        leapState: null,
       };
     }
 
@@ -572,22 +822,22 @@
       if (!skillDef) return;
 
       const m = this.evo.getGrowthMetrics();
+      const atkBuff = this.player.overchargeTimer > 0 ? 1.25 : 1.0;
       this.player.basicAttackCd = skillDef.cooldown;
-      this.queueSkillWithWindup(this.player, skillDef, m.baseAtk, m.bodyScale);
+      this.queueSkillWithWindup(this.player, skillDef, Math.round(m.baseAtk * atkBuff), m.bodyScale);
 
-      // Harvest food node if standing right on top of one
       this.checkFoodHarvest(3.6);
     }
 
     /**
-     * Slots 2, 3, 4: skills unlocked from donor body parts and equipped in profile.
+     * Slots 2, 3, 4: skills unlocked ONLY from body parts already grafted at reproduction.
      */
     useActiveSkillSlot(slotIdx) {
       if (this.openMenu || this.player.isDead || this.player.stunTimer > 0) return;
       const skillId = this.evo.equippedSkills[slotIdx];
       if (!skillId) {
         this.pushToast(
-          `Ô ${slotIdx + 2} chưa gắn kỹ năng. Hoàn thành nhiệm vụ săn rồi chọn trong Hồ sơ sinh vật.`,
+          `Ô ${slotIdx + 2} chưa gắn kỹ năng. Hoàn thành nhiệm vụ lấy Mẫu Phôi → Chọn CẤY khi Sinh Sản tại Tổ Nhà → Mở Hồ sơ [C] gán kỹ năng!`,
           "#f59e0b"
         );
         return;
@@ -607,62 +857,108 @@
         return;
       }
 
-      if (skillDef.shape === "dash_capsule" && this.player.rootTimer > 0) {
-        this.pushToast("Đang bị Trói Chân, không thể dùng kỹ năng lướt (Dash)!", "#f43f5e");
+      if ((skillDef.shape === "dash_capsule" || skillDef.shape === "leap_slam") && this.player.rootTimer > 0) {
+        this.pushToast("Đang bị Trói Chân, không thể dùng kỹ năng Lướt / Nhảy!", "#f43f5e");
         return;
       }
 
       this.player.stamina -= skillDef.staminaCost;
       this.player.skillCooldowns[skillId] = skillDef.cooldown;
-      if (skillDef.shape === 'flight') { this.toggleFlight(); this.updateAllUI(); return; }
-      if (skillDef.shape === 'heal') {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * .25));
-        this.pushToast('Tái sinh: hồi 25% HP'); this.updateAllUI(); return;
+
+      if (skillDef.shape === "flight") {
+        this.toggleFlight();
+        this.updateAllUI();
+        return;
+      }
+      if (skillDef.shape === "heal") {
+        const healAmt = Math.round(this.player.maxHp * (skillDef.healPct || 0.30));
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
+        if (skillDef.cleansePoison) {
+          if (this.player.poisonStacks.length) this.player.poisonStacks.pop();
+          if (this.player.burnStacks.length) this.player.burnStacks.pop();
+        }
+        this.pushToast(`🌿 Tái Sinh: Hồi +${healAmt} HP và thanh tẩy độc/cháy!`, "#34d399");
+        this.updateAllUI();
+        return;
+      }
+      if (skillDef.shape === "overcharge") {
+        this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + (skillDef.staminaRestore || 40));
+        this.player.overchargeTimer = skillDef.buffDuration || 5.5;
+        this.particles.push({
+          x: this.player.x,
+          y: this.player.y + 1.0,
+          z: this.player.z,
+          color: "#fde047",
+          radius: 4.0,
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        this.pushToast("⚡ Quá Tải Năng Lượng: +40 Thể lực, +28% Tốc chạy & +25% Sát thương!", "#fde047");
+        this.updateAllUI();
+        return;
       }
 
       const m = this.evo.getGrowthMetrics();
-      this.queueSkillWithWindup(this.player, skillDef, m.baseAtk, m.bodyScale);
+      const atkBuff = this.player.overchargeTimer > 0 ? 1.25 : 1.0;
+      this.queueSkillWithWindup(this.player, skillDef, Math.round(m.baseAtk * atkBuff), m.bodyScale);
     }
 
-    /**
-     * Queues a windup telegraph on the ground before executing the skill payload.
-     * Both Player (`windup 0.12-0.50s`) and AI creatures (`windup 0.50-0.70s`) use this exact pipeline.
-     */
+    findBestAimLanding(caster, yaw, maxRange, defaultRange, searchConeDeg = 70) {
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      let bestTarget = null;
+      let bestDist = Infinity;
+      const pool = caster.isPlayer ? this.creatures : [this.player];
+      for (const t of pool) {
+        if (!t || t.isDead || t.hp <= 0 || (caster.isPlayer && t.isKin)) continue;
+        const d = Math.hypot(t.x - caster.x, t.z - caster.z);
+        if (d <= maxRange && (!caster.isPlayer || CS.hitCone(caster, yaw, maxRange, searchConeDeg, t, 0.8))) {
+          if (d < bestDist) {
+            bestDist = d;
+            bestTarget = t;
+          }
+        }
+      }
+      const pt = bestTarget
+        ? { x: bestTarget.x, z: bestTarget.z }
+        : { x: caster.x + fx * defaultRange, z: caster.z + fz * defaultRange };
+      this.clampToWorldBounds(pt);
+      return pt;
+    }
+
     queueSkillWithWindup(caster, skillDef, baseAtk, casterScale = 1.0) {
       caster.animName = skillDef.anim || "Attack";
       caster.animFrame = 0;
-      caster.actionLockTimer = Math.max(0.35, (skillDef.windup || 0.15) + 0.22);
+      caster.actionLockTimer = Math.max(0.32, (skillDef.windup || 0.15) + 0.20);
 
       const yaw = caster.facingYaw;
-      const fx = Math.sin(yaw);
-      const fz = Math.cos(yaw);
-
-      // Compute target landing point for arc_projectile ("Quăng Đá") during windup so telegraph ring shows landing spot
       let targetLanding = null;
-      if (skillDef.shape === "arc_projectile") {
-        let bestTarget = null;
-        let bestDist = Infinity;
-        const pool = caster.isPlayer ? this.creatures : [this.player];
-        for (const t of pool) {
-          if (t.isDead) continue;
-          const d = Math.hypot(t.x - caster.x, t.z - caster.z);
-          if (d <= skillDef.maxRange && CS.hitCone(caster, yaw, skillDef.maxRange, skillDef.searchConeDeg, t, 0.5)) {
-            if (d < bestDist) {
-              bestDist = d;
-              bestTarget = t;
-            }
-          }
+      let meteorLandings = null;
+
+      if (skillDef.shape === "arc_projectile" || skillDef.shape === "leap_slam") {
+        targetLanding = this.findBestAimLanding(
+          caster,
+          yaw,
+          skillDef.maxRange || 16.0,
+          skillDef.defaultRange || Math.min(12.0, skillDef.maxRange || 12.0),
+          skillDef.searchConeDeg || 75
+        );
+      } else if (skillDef.shape === "meteor_barrage") {
+        const center = this.findBestAimLanding(caster, yaw, skillDef.maxRange || 22.0, 13.0, 85);
+        const count = skillDef.meteorCount || 3;
+        const spread = skillDef.spreadRadius || 4.2;
+        meteorLandings = [];
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + yaw;
+          const r = i === 0 ? 0.6 : spread * (0.65 + (i % 2) * 0.35);
+          const pt = { x: center.x + Math.cos(ang) * r, z: center.z + Math.sin(ang) * r };
+          this.clampToWorldBounds(pt);
+          meteorLandings.push(pt);
         }
-        if (bestTarget) {
-          targetLanding = { x: bestTarget.x, z: bestTarget.z };
-        } else {
-          const defR = skillDef.defaultRange || 14.0;
-          targetLanding = { x: caster.x + fx * defR, z: caster.z + fz * defR };
-        }
-        this.clampToWorldBounds(targetLanding);
       }
 
-      const effRange = (skillDef.baseRange || skillDef.range || skillDef.dashDistance || 5.0) +
+      const effRange =
+        (skillDef.baseRange || skillDef.range || skillDef.dashDistance || 5.0) +
         (skillDef.scaleRangeMult || 0) * casterScale;
 
       this.telegraphs.push({
@@ -675,25 +971,31 @@
         yaw,
         effRange,
         targetLanding,
+        meteorLandings,
         remaining: skillDef.windup || 0.15,
         totalWindup: Math.max(0.05, skillDef.windup || 0.15),
       });
     }
 
-    /**
-     * Executes a telegraph once its `remaining` windup timer reaches 0.
-     */
     executeTelegraphPayload(tg) {
-      const { caster, skillDef, baseAtk, casterScale } = tg;
+      const { caster, skillDef, baseAtk } = tg;
       if (!caster || caster.isDead || caster.hp <= 0 || caster.stunTimer > 0) return;
 
-      // Refresh origin/yaw for melee/dash/projectile from current caster position (except pre-aimed landing)
       const origin = { x: caster.x, z: caster.z };
       const yaw = tg.yaw;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
-      const rawDmg = Math.round(baseAtk * (skillDef.atkMult || 1.0));
+      const enrageAtkMult =
+        !caster.isPlayer && caster.isBoss && caster.hp <= caster.maxHp * B.FAUNA.bossEnrageThreshold
+          ? B.FAUNA.bossEnrageAtkMult
+          : 1.0;
+      const rawDmg = Math.max(1, Math.round(baseAtk * (skillDef.atkMult || 1.0) * enrageAtkMult));
       const targets = caster.isPlayer ? this.creatures.slice() : [this.player];
+
+      if (skillDef.grantShieldPct) {
+        caster.shieldHp = Math.round(caster.maxHp * skillDef.grantShieldPct);
+        caster.shieldTimer = skillDef.shieldDuration || 5.0;
+      }
 
       if (skillDef.shape === "cone") {
         const range = tg.effRange;
@@ -704,7 +1006,30 @@
             this.applyHitToTarget(caster, t, rawDmg, skillDef, yaw);
           }
         }
-      } else if (skillDef.shape === "circle") {
+        // Ếch Lửa phun lửa để lại thảm dung nham nóng chảy phía trước!
+        if (skillDef.spawnFlamePool) {
+          const poolDist = Math.min(range * 0.62, 5.5);
+          const gx = origin.x + fx * poolDist;
+          const gz = origin.z + fz * poolDist;
+          this.spawnGroundZone(caster, gx, gz, skillDef);
+          this.particles.push({
+            x: gx,
+            y: this.world.getTerrainHeight(gx, gz) + 0.8,
+            z: gz,
+            color: skillDef.particleColor || "#f97316",
+            radius: skillDef.zoneRadius || 3.2,
+            life: 0.45,
+            maxLife: 0.45,
+          });
+        }
+      } else if (skillDef.shape === "circle" || skillDef.shape === "shield_burst") {
+        if (skillDef.shape === "shield_burst" && skillDef.shieldPct) {
+          caster.shieldHp = Math.round(caster.maxHp * skillDef.shieldPct);
+          caster.shieldTimer = skillDef.shieldDuration || 6.0;
+          if (caster.isPlayer) {
+            this.pushToast(`🛡️ Đã kích hoạt Khiên Băng (${caster.shieldHp} Lá chắn)!`, "#38bdf8");
+          }
+        }
         const radius = skillDef.radius || 6.0;
         for (const t of targets) {
           if (t.isDead || t.hp <= 0) continue;
@@ -713,17 +1038,36 @@
             this.applyHitToTarget(caster, t, rawDmg, skillDef, Math.atan2(t.x - origin.x, t.z - origin.z));
           }
         }
+        if (skillDef.spawnRingTraps) {
+          for (let k = 0; k < skillDef.spawnRingTraps; k++) {
+            const a = yaw + (k % 2 === 0 ? 0.65 : -0.65);
+            const tx = origin.x + Math.sin(a) * 5.2;
+            const tz = origin.z + Math.cos(a) * 5.2;
+            const pt = { x: tx, z: tz };
+            this.clampToWorldBounds(pt);
+            this.traps.push({
+              caster,
+              skillDef: B.SKILLS.venom_trap,
+              x: pt.x,
+              y: this.world.getTerrainHeight(pt.x, pt.z),
+              z: pt.z,
+              armTimer: 0.5,
+              life: 14.0,
+              radius: 2.5,
+              dmg: Math.round(rawDmg * 0.85),
+            });
+          }
+        }
         this.particles.push({
           x: origin.x,
           y: this.world.getTerrainHeight(origin.x, origin.z) + 0.5,
           z: origin.z,
-          color: "#f59e0b",
+          color: skillDef.particleColor || "#f59e0b",
           radius,
-          life: 0.4,
-          maxLife: 0.4,
+          life: 0.42,
+          maxLife: 0.42,
         });
       } else if (skillDef.shape === "linear_projectile") {
-        // Use muzzle direction offset
         const muzzleX = origin.x + fx * 1.6;
         const muzzleZ = origin.z + fz * 1.6;
         this.linearProjectiles.push({
@@ -738,8 +1082,33 @@
           maxRange: skillDef.range,
           radius: skillDef.projectileRadius || 1.2,
           dmg: rawDmg,
-          color: "#a3e635",
+          color: skillDef.color || "#a3e635",
         });
+      } else if (skillDef.shape === "fan_projectiles") {
+        const count = Math.max(2, skillDef.projectileCount || 3);
+        const spreadRad = ((skillDef.spreadDeg || 36) * Math.PI) / 180;
+        for (let i = 0; i < count; i++) {
+          const frac = count === 1 ? 0 : i / (count - 1) - 0.5;
+          const a = yaw + frac * spreadRad;
+          const vx = Math.sin(a) * skillDef.speed;
+          const vz = Math.cos(a) * skillDef.speed;
+          const mx = origin.x + Math.sin(a) * 1.5;
+          const mz = origin.z + Math.cos(a) * 1.5;
+          this.linearProjectiles.push({
+            caster,
+            skillDef,
+            x: mx,
+            y: this.world.getTerrainHeight(mx, mz) + 1.3,
+            z: mz,
+            vx,
+            vz,
+            traveled: 0,
+            maxRange: skillDef.range || 24,
+            radius: skillDef.projectileRadius || 1.1,
+            dmg: rawDmg,
+            color: skillDef.color || "#38bdf8",
+          });
+        }
       } else if (skillDef.shape === "arc_projectile") {
         const land = tg.targetLanding || { x: origin.x + fx * 14, z: origin.z + fz * 14 };
         const startY = this.world.getTerrainHeight(origin.x, origin.z) + 1.8;
@@ -757,15 +1126,52 @@
           y: startY,
           z: origin.z,
           elapsed: 0,
-          duration: skillDef.flightDuration || 0.9,
+          duration: skillDef.flightDuration || 0.85,
           arcHeight: 7.5,
-          explosionRadius: skillDef.explosionRadius || 3.0,
+          explosionRadius: skillDef.explosionRadius || 3.2,
           dmg: rawDmg,
+          color: skillDef.boulderColor || "#b45309",
         });
+      } else if (skillDef.shape === "meteor_barrage") {
+        const pts = tg.meteorLandings || [{ x: origin.x + fx * 12, z: origin.z + fz * 12 }];
+        pts.forEach((land, idx) => {
+          const endY = this.world.getTerrainHeight(land.x, land.z);
+          this.arcProjectiles.push({
+            caster,
+            skillDef,
+            startX: land.x - fx * 3,
+            startY: endY + 18 + idx * 3,
+            startZ: land.z - fz * 3,
+            endX: land.x,
+            endY,
+            endZ: land.z,
+            x: land.x,
+            y: endY + 18,
+            z: land.z,
+            elapsed: -idx * 0.14,
+            duration: skillDef.flightDuration || 0.6,
+            arcHeight: 2.5,
+            explosionRadius: skillDef.explosionRadius || 3.4,
+            dmg: rawDmg,
+            color: skillDef.boulderColor || "#fde047",
+          });
+        });
+      } else if (skillDef.shape === "leap_slam") {
+        const land = tg.targetLanding || { x: origin.x + fx * 10, z: origin.z + fz * 10 };
+        caster.leapState = {
+          startX: origin.x,
+          startZ: origin.z,
+          endX: land.x,
+          endZ: land.z,
+          elapsed: 0,
+          duration: skillDef.leapDuration || 0.5,
+          arcHeight: 5.5,
+          dmg: rawDmg,
+          skillDef,
+        };
       } else if (skillDef.shape === "trap") {
-        // Enforce maxTraps per owner (remove oldest if exceeding maxTraps)
         const myTraps = this.traps.filter((tr) => tr.caster === caster);
-        if (myTraps.length >= (skillDef.maxTraps || 2)) {
+        if (myTraps.length >= (skillDef.maxTraps || 3)) {
           const oldest = myTraps[0];
           const idx = this.traps.indexOf(oldest);
           if (idx !== -1) this.traps.splice(idx, 1);
@@ -776,17 +1182,16 @@
           x: origin.x,
           y: this.world.getTerrainHeight(origin.x, origin.z),
           z: origin.z,
-          armTimer: skillDef.armDelay || 0.8,
-          life: skillDef.duration || 20.0,
-          radius: skillDef.triggerRadius || 2.5,
+          armTimer: skillDef.armDelay || 0.7,
+          life: skillDef.duration || 22.0,
+          radius: skillDef.triggerRadius || 2.7,
           dmg: rawDmg,
         });
         if (caster.isPlayer) {
-          this.pushToast("Đã đặt Bẫy Bào Tử (Kích hoạt sau 0.8s, tối đa 2 bẫy)!", "#a3e635");
+          this.pushToast(`Đã đặt [${skillDef.name}]!`, skillDef.trapElement === "fire" ? "#f97316" : "#a3e635");
         }
       } else if (skillDef.shape === "dash_capsule") {
-        // Start True Multi-Frame Dash (no instant teleport!)
-        const spd = skillDef.dashSpeed || 28.0;
+        const spd = skillDef.dashSpeed || 29.0;
         caster.dashState = {
           vx: fx * spd,
           vz: fz * spd,
@@ -800,9 +1205,54 @@
       }
     }
 
-    /**
-     * Applies damage and status effects (poison stacks, slow, root, stun, knockback, lifesteal, thorn reflect, AI patience bonus)
-     */
+    absorbDamageWithShield(entity, dmg) {
+      if (!entity.shieldHp || entity.shieldHp <= 0) return dmg;
+      if (entity.shieldHp >= dmg) {
+        entity.shieldHp -= dmg;
+        return 0;
+      }
+      const leftover = dmg - entity.shieldHp;
+      entity.shieldHp = 0;
+      entity.shieldTimer = 0;
+      return leftover;
+    }
+
+    triggerShockChain(attacker, primaryTarget, baseHitDmg, maxJumps) {
+      if (!maxJumps || maxJumps <= 0) return;
+      const pool = attacker.isPlayer ? this.creatures : [];
+      if (!pool.length) return;
+      const visited = new Set([primaryTarget.id]);
+      let curr = primaryTarget;
+      const chainDmg = Math.max(2, Math.round(baseHitDmg * (B.STATUS.shockChainRatio || 0.45)));
+
+      for (let j = 0; j < maxJumps; j++) {
+        let nearest = null;
+        let bestD = B.STATUS.shockChainRadius || 6.0;
+        for (const cand of pool) {
+          if (!cand || cand.hp <= 0 || cand.isKin || visited.has(cand.id)) continue;
+          const d = Math.hypot(cand.x - curr.x, cand.z - curr.z);
+          if (d <= bestD) {
+            bestD = d;
+            nearest = cand;
+          }
+        }
+        if (!nearest) break;
+        visited.add(nearest.id);
+        this.lightningArcs.push({
+          x0: curr.x,
+          y0: curr.y + 1.2,
+          z0: curr.z,
+          x1: nearest.x,
+          y1: nearest.y + 1.2,
+          z1: nearest.z,
+          life: 0.28,
+        });
+        this.damageAICreature(nearest, chainDmg);
+        this.onAICreatureDamagedByPlayer(nearest);
+        curr = nearest;
+      }
+    }
+
     applyHitToTarget(attacker, target, rawDmg, skillDef, hitYaw) {
       if (!target || target.isDead || target.hp <= 0 || (attacker.isPlayer && target.isKin)) return;
 
@@ -810,50 +1260,64 @@
 
       if (target.isPlayer) {
         const passives = this.evo.getPassiveBonuses();
-        const physRed = Math.min(75, passives.physDamageReductionPct);
+        const physRed = Math.min(72, passives.physDamageReductionPct);
         finalDmg = Math.max(1, Math.round(finalDmg * (1 - physRed / 100)));
-        target.hp -= finalDmg;
+        const unshielded = this.absorbDamageWithShield(target, finalDmg);
+        target.hp -= unshielded;
         target.lastDamagedAt = this.simTime;
         target.hurtFlashTimer = 0.25;
 
-        // Thorn Hide reflection (`thorn_hide` on armor species)
         if (passives.thornReflectPct > 0 && attacker && !attacker.isPlayer && (skillDef.shape === "cone" || skillDef.shape === "dash_capsule")) {
           const reflectDmg = Math.max(1, Math.round((rawDmg * passives.thornReflectPct) / 100));
           this.damageAICreature(attacker, reflectDmg);
         }
 
-        // AI gains +1.5s patience when landing a hit on player
         if (attacker && !attacker.isPlayer) {
           this.boostAIPatienceOnCombat(attacker);
           if (attacker.poisonAtk > 0) {
             this.addPoisonStack(target, attacker.poisonAtk, B.STATUS.poisonDuration);
           }
+          if (attacker.burnAtk > 0) {
+            this.addBurnStack(target, attacker.burnAtk, B.STATUS.burnDuration);
+          }
         }
       } else {
-        // Target is an AI creature
-        this.damageAICreature(target, finalDmg);
+        const unshielded = this.absorbDamageWithShield(target, finalDmg);
+        if (unshielded > 0) {
+          this.damageAICreature(target, unshielded);
+        }
 
         if (attacker && attacker.isPlayer) {
-          // Player Lifesteal (`blood_drain`)
           const passives = this.evo.getPassiveBonuses();
           if (passives.lifestealPct > 0) {
             const heal = Math.max(1, Math.round((finalDmg * passives.lifestealPct) / 100));
             this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
           }
-
-          // AI Reaction when hit by Player:
-          // - Omnivore (e.g. armored_beetle) counter-attacks when provoked!
-          // - If in recover (20s), re-aggros with 50% patience!
-          // - If already chasing, boosts patience by +1.5s (up to 1.3x max).
+          if (skillDef.shockChain && target.hp > 0) {
+            this.triggerShockChain(attacker, target, finalDmg, skillDef.shockChain);
+          }
           this.onAICreatureDamagedByPlayer(target);
         }
       }
 
-      // Apply Status Effects from skillDef
       if (skillDef.addPoisonStacks) {
         const pDmg = skillDef.poisonDmgPerSec || B.STATUS.poisonBaseDmgPerStack;
         const pDur = skillDef.poisonDuration || B.STATUS.poisonDuration;
-        this.addPoisonStack(target, pDmg, pDur);
+        for (let s = 0; s < skillDef.addPoisonStacks; s++) {
+          this.addPoisonStack(target, pDmg, pDur);
+        }
+      }
+
+      if (skillDef.addBurnStacks) {
+        const bDmg = skillDef.burnDmgPerSec || B.STATUS.burnBaseDmgPerStack;
+        const bDur = skillDef.burnDuration || B.STATUS.burnDuration;
+        for (let s = 0; s < skillDef.addBurnStacks; s++) {
+          this.addBurnStack(target, bDmg, bDur);
+        }
+      }
+
+      if (skillDef.addFrostStacks) {
+        this.addFrostStacks(target, skillDef.addFrostStacks);
       }
 
       if (skillDef.slowPct && skillDef.slowDuration) {
@@ -866,19 +1330,20 @@
       }
 
       if (skillDef.stunDuration) {
-        target.stunTimer = Math.max(target.stunTimer || 0, skillDef.stunDuration);
+        const stunDur = target.isBoss ? skillDef.stunDuration * 0.65 : skillDef.stunDuration;
+        target.stunTimer = Math.max(target.stunTimer || 0, stunDur);
       }
 
-      // Knockback (respects knockback immunity during armor_dash)
-      const isKnockbackImmune = target.dashState && target.dashState.skillDef?.knockbackImmune;
+      const isKnockbackImmune =
+        (target.dashState && target.dashState.skillDef?.knockbackImmune) || target.leapState || target.isBoss;
       if (!isKnockbackImmune) {
         if (skillDef.knockbackDist) {
           target.x += Math.sin(hitYaw) * skillDef.knockbackDist;
           target.z += Math.cos(hitYaw) * skillDef.knockbackDist;
           this.clampToWorldBounds(target);
-        } else if (skillDef.sideKnockbackDist) {
-          // Lateral push perpendicular to dash line
-          const sideSign = (target.x - attacker.x) * Math.cos(hitYaw) - (target.z - attacker.z) * Math.sin(hitYaw) >= 0 ? 1 : -1;
+        } else if (skillDef.sideKnockbackDist && attacker) {
+          const sideSign =
+            (target.x - attacker.x) * Math.cos(hitYaw) - (target.z - attacker.z) * Math.sin(hitYaw) >= 0 ? 1 : -1;
           const perpYaw = hitYaw + sideSign * (Math.PI * 0.5);
           target.x += Math.sin(perpYaw) * skillDef.sideKnockbackDist;
           target.z += Math.cos(perpYaw) * skillDef.sideKnockbackDist;
@@ -897,15 +1362,58 @@
       if (target.poisonStacks.length < maxS) {
         target.poisonStacks.push({ dmgPerSec, remaining: duration });
       } else {
-        // Refresh shortest duration stack
         target.poisonStacks.sort((a, b) => a.remaining - b.remaining);
-        target.poisonStacks[0] = { dmgPerSec: Math.max(target.poisonStacks[0].dmgPerSec, dmgPerSec), remaining: duration };
+        target.poisonStacks[0] = {
+          dmgPerSec: Math.max(target.poisonStacks[0].dmgPerSec, dmgPerSec),
+          remaining: duration,
+        };
       }
     }
 
-    spawnPoisonGroundZone(caster, x, z, skillDef) {
+    addBurnStack(target, dmgPerSec, duration) {
+      if (!target.burnStacks) target.burnStacks = [];
+      const maxS = B.STATUS.burnMaxStacks || 3;
+      if (target.burnStacks.length < maxS) {
+        target.burnStacks.push({ dmgPerSec, remaining: duration });
+      } else {
+        target.burnStacks.sort((a, b) => a.remaining - b.remaining);
+        target.burnStacks[0] = {
+          dmgPerSec: Math.max(target.burnStacks[0].dmgPerSec, dmgPerSec),
+          remaining: duration,
+        };
+      }
+    }
+
+    addFrostStacks(target, count = 1) {
+      if (!target.frostStacks) target.frostStacks = [];
+      for (let i = 0; i < count; i++) {
+        target.frostStacks.push({ remaining: B.STATUS.frostDuration || 3.5 });
+      }
+      if (target.frostStacks.length >= (B.STATUS.frostFreezeStacks || 3)) {
+        target.frostStacks = [];
+        const freezeDur = target.isBoss ? 0.75 : (B.STATUS.frostFreezeStunDuration || 1.15);
+        target.stunTimer = Math.max(target.stunTimer || 0, freezeDur);
+        this.particles.push({
+          x: target.x,
+          y: (target.y || 0) + 1.0,
+          z: target.z,
+          color: "#7dd3fc",
+          radius: 2.5,
+          life: 0.4,
+          maxLife: 0.4,
+        });
+      } else {
+        const chillPct = target.frostStacks.length * (B.STATUS.frostSlowPerStack || 18);
+        target.slowPct = Math.max(target.slowPct || 0, chillPct);
+        target.slowTimer = Math.max(target.slowTimer || 0, B.STATUS.frostDuration || 3.5);
+      }
+    }
+
+    spawnGroundZone(caster, x, z, skillDef) {
+      const zoneType = skillDef.zoneType || "poison";
       this.groundZones.push({
         caster,
+        zoneType,
         x,
         y: this.world.getTerrainHeight(x, z),
         z,
@@ -913,16 +1421,44 @@
         remaining: skillDef.zoneDuration || 4.0,
         tickInterval: skillDef.zoneTickInterval || 0.5,
         tickAcc: 0,
-        tickDamage: skillDef.zoneTickDamage || 6,
-        slowPct: skillDef.zoneSlowPct || 25,
+        tickDamage: skillDef.zoneTickDamage || 6.5,
+        slowPct: skillDef.zoneSlowPct || (zoneType === "fire" ? 15 : 25),
         slowDuration: skillDef.zoneSlowDuration || 1.2,
-        color: "rgba(163, 230, 53, 0.35)",
       });
     }
 
+    spawnPoisonGroundZone(caster, x, z, skillDef) {
+      this.spawnGroundZone(caster, x, z, skillDef);
+    }
+
     // =========================================================================
-    // STEP 2: FINITE AI PURSUIT STATE MACHINE (No Infinite Chasing!)
+    // STEP 2: CONTROLLED AI ECOSYSTEM, TERRITORY LEASH & MULTI-SKILL BOSS AI
     // =========================================================================
+
+    selectEnemySpecial(c, distance) {
+      const ids = c.isBoss
+        ? c.bossSkillPool || B.BOSS_SKILLS[c.speciesId] || [c.specialSkillId, "boss_stomp"]
+        : [c.specialSkillId, c.secondarySkillId].filter(Boolean);
+
+      let fallback = null;
+      for (const id of ids) {
+        const sk = B.SKILLS[id];
+        if (!sk) continue;
+        if ((sk.shape === "dash_capsule" || sk.shape === "leap_slam") && c.rootTimer > 0) continue;
+        const reach =
+          sk.maxDist ??
+          sk.maxRange ??
+          sk.range ??
+          sk.dashDistance ??
+          sk.baseRange ??
+          sk.radius ??
+          sk.triggerRadius;
+        if (reach == null || distance < (sk.minDist || 0) || distance > reach) continue;
+        if (sk.id !== c.lastSpecialId) return sk;
+        fallback = sk;
+      }
+      return fallback;
+    }
 
     boostAIPatienceOnCombat(c) {
       const cap = c.patienceMax * B.AI_PURSUIT.patienceMaxCapMult;
@@ -933,64 +1469,86 @@
       if (!c || c.hp <= 0 || c.isKin) return;
       c.provokedByPlayer = true;
 
-      if (c.hp / c.maxHp < B.AI_PURSUIT.lowHpFleeThreshold) {
+      if (!c.isBoss && c.hp / c.maxHp < B.AI_PURSUIT.lowHpFleeThreshold) {
         c.aiState = "flee";
         c.stateTimer = B.AI_PURSUIT.fleeDuration;
         return;
       }
 
       if (c.aiState === "recover") {
-        // Re-aggro during 20s recover with only 50% patience
         c.aiState = "chase";
         c.patience = c.patienceMax * B.AI_PURSUIT.recoverHitPatienceRatio;
-        c.chaseOrigin = { x: c.x, z: c.z };
+        c.chaseOrigin = c.homeAnchor ? { ...c.homeAnchor } : { x: c.x, z: c.z };
       } else if (c.aiState === "chase") {
         this.boostAIPatienceOnCombat(c);
       } else if (c.diet === "omnivore" || c.diet === "carnivore" || c.diet === "apex") {
         c.aiState = "alert";
         c.stateTimer = B.AI_PURSUIT.alertDuration;
         c.patience = c.patienceMax;
-        c.chaseOrigin = { x: c.x, z: c.z };
+        c.chaseOrigin = c.homeAnchor ? { ...c.homeAnchor } : { x: c.x, z: c.z };
       }
     }
 
     enterAIDisengage(c) {
       c.aiState = "disengage";
-      c.stateTimer = 1.8;
+      c.stateTimer = 2.2;
       c.provokedByPlayer = false;
+      if (c.homeAnchor) {
+        c.chaseOrigin = { ...c.homeAnchor };
+        // Thủ lĩnh rút về tổ được hồi nhẹ 12% máu để tránh bị rỉa từ ngoài ranh giới tổ
+        if (c.isBoss) {
+          c.hp = Math.min(c.maxHp, c.hp + Math.round(c.maxHp * 0.12));
+        }
+      }
     }
 
     updateAIEcosystem(dt, playerMetrics) {
       const now = this.simTime;
       const P = B.AI_PURSUIT;
+      const power = this.evo.getPowerAssessment();
 
-      // Maintain ecosystem population
-      const enabledTemplates = window.AI_SPECIES_TEMPLATES.filter((t) => t.enabled !== false);
-      if (this.creatures.length < 18 && Math.random() < dt * 0.45) {
-        const tpl = enabledTemplates[Math.floor(this.world.rng() * enabledTemplates.length)];
-        const angle = this.world.rng() * Math.PI * 2;
-        const dist = 36 + this.world.rng() * (this.world.WORLD_RADIUS - 44);
-        const x = Math.cos(angle) * dist;
-        const z = Math.sin(angle) * dist;
-        this.creatures.push(
-          this.createAICreatureInstance(tpl, x, z, `ai_${Date.now()}_${Math.floor(Math.random() * 999)}`, this.world.rng)
-        );
+      if (now >= this.nextRoamerAt) {
+        this.nextRoamerAt = now + B.FAUNA.respawnInterval;
+        const roamers = this.creatures.filter((c) => c.isRoamer);
+        if (this.creatures.length < B.FAUNA.populationCap && roamers.length < B.FAUNA.roamingTarget) {
+          const counts = new Map();
+          for (const c of roamers) counts.set(c.speciesId, (counts.get(c.speciesId) || 0) + 1);
+          const enabled = window.AI_SPECIES_TEMPLATES.filter(
+            (t) => t.enabled !== false && (t.minThreatTier || 1) <= power.threatTier
+          );
+          if (enabled.length) {
+            const underCap = enabled.filter((t) => (counts.get(t.speciesId) || 0) < B.FAUNA.maxPerSpecies);
+            const pool = underCap.length ? underCap : enabled;
+            const least = Math.min(...pool.map((t) => counts.get(t.speciesId) || 0));
+            const missing = pool.filter((t) => (counts.get(t.speciesId) || 0) === least);
+            if (missing.length) {
+              this.spawnRoamer(missing[Math.floor(this.world.rng() * missing.length)], B.FAUNA.respawnPlayerDistance);
+            }
+          }
+        }
       }
+
+      this.scaleEnemyStats();
 
       for (let i = this.creatures.length - 1; i >= 0; i--) {
         const c = this.creatures[i];
-        if (c.isKin) {
-          const nest = this.world.nests.find(n => n.id === c.nestId);
-          if (nest) {
-            const d = Math.hypot(c.x - nest.x, c.z - nest.z);
-            if (d > 9) { c.x += (nest.x - c.x) / d * Math.min(d - 9, dt * c.speed); c.z += (nest.z - c.z) / d * Math.min(d - 9, dt * c.speed); }
-          }
-          c.animName = 'Idle'; c.animFrame = (c.animFrame + dt * 8) % 12;
-          continue;
-        }
         if (!c) continue;
 
-        // 1. Update Status Effects & Dash on AI creature
+        if (c.isKin) {
+          const nest = this.world.nests.find((n) => n.id === c.nestId);
+          if (nest) {
+            const d = Math.hypot(c.x - nest.x, c.z - nest.z);
+            if (d > 8.5) {
+              c.x += ((nest.x - c.x) / d) * Math.min(d - 8.5, dt * c.speed);
+              c.z += ((nest.z - c.z) / d) * Math.min(d - 8.5, dt * c.speed);
+            }
+          }
+          c.y = this.world.getTerrainHeight(c.x, c.z);
+          c.animName = "Idle";
+          c.animFrame = (c.animFrame + dt * 8) % 12;
+          continue;
+        }
+
         this.updateEntityStatusAndDash(c, dt);
         if (c.hp <= 0) continue;
 
@@ -1002,12 +1560,12 @@
           c.animName = "Hurt";
           continue;
         }
-        if (c.dashState) {
-          continue; // Handled by updateEntityStatusAndDash
+        if (c.dashState || c.leapState) {
+          continue;
         }
 
-        // Low HP (< 30%) triggers Flee for 8s then Recover
         if (
+          !c.isBoss &&
           c.hp / c.maxHp < P.lowHpFleeThreshold &&
           c.aiState !== "flee" &&
           c.aiState !== "recover"
@@ -1020,45 +1578,41 @@
         const slowMult = c.slowTimer > 0 ? Math.max(0.25, 1 - (c.slowPct || 0) / 100) : 1.0;
         const canMove = c.rootTimer <= 0 && c.actionLockTimer <= 0;
 
-        // Regenerate chaseStamina when not actively chasing
         if (c.aiState !== "chase") {
           c.chaseStamina = Math.min(c.chaseStaminaMax, c.chaseStamina + P.staminaRegenPerSec * dt);
         }
 
-        // STATE MACHINE: wander/forage -> alert (0.6s) -> chase -> panting / disengage -> recover (20s)
         if (c.aiState === "alert") {
-          // Stand and roar for 0.6s facing player before chasing
           c.facingYaw = Math.atan2(this.player.x - c.x, this.player.z - c.z);
           c.animName = "Idle";
           c.stateTimer -= dt;
           if (c.stateTimer <= 0) {
             c.aiState = "chase";
-            c.chaseOrigin = { x: c.x, z: c.z };
+            c.chaseOrigin = c.homeAnchor ? { ...c.homeAnchor } : { x: c.x, z: c.z };
             if (c.patience <= 0) c.patience = c.patienceMax;
           }
         } else if (c.aiState === "panting") {
-          // Out of chase stamina: pant for 3s (stands still, cannot attack), then disengage -> recover
           c.animName = "Idle";
           c.stateTimer -= dt;
           if (c.stateTimer <= 0) {
             this.enterAIDisengage(c);
           }
         } else if (c.aiState === "disengage") {
-          // Turn back toward chaseOrigin briefly then enter 20s recover
           c.stateTimer -= dt;
-          const dx = c.chaseOrigin.x - c.x;
-          const dz = c.chaseOrigin.z - c.z;
+          const anchor = c.homeAnchor || c.chaseOrigin;
+          const dx = anchor.x - c.x;
+          const dz = anchor.z - c.z;
           const d = Math.hypot(dx, dz);
-          if (d > 1.0 && canMove) {
-            const spd = c.speed * P.wanderSpeedMult * slowMult;
+          if (d > 2.0 && canMove) {
+            const spd = c.speed * (c.homeAnchor ? 1.05 : P.wanderSpeedMult) * slowMult;
             c.x += (dx / d) * spd * dt;
             c.z += (dz / d) * spd * dt;
             c.facingYaw = Math.atan2(dx, dz);
             c.animName = "Walk";
           }
-          if (c.stateTimer <= 0) {
+          if (c.stateTimer <= 0 || d <= 2.2) {
             c.aiState = "recover";
-            c.stateTimer = P.recoverDuration; // 20s recover immunity to normal aggro
+            c.stateTimer = c.isBoss ? 6.0 : P.recoverDuration;
           }
         } else if (c.aiState === "recover") {
           c.stateTimer -= dt;
@@ -1083,88 +1637,79 @@
             c.stateTimer = P.recoverDuration;
           }
         } else if (c.aiState === "chase") {
-          // Drain patience (1/s) and chase stamina (14/s)
-          c.patience -= dt;
-          c.chaseStamina -= P.staminaDrainPerSec * dt;
+          c.patience -= c.isBoss ? dt * 0.65 : dt;
+          c.chaseStamina -= (c.isBoss ? P.staminaDrainPerSec * 0.65 : P.staminaDrainPerSec) * dt;
 
-          const distFromOrigin = Math.hypot(c.x - c.chaseOrigin.x, c.z - c.chaseOrigin.z);
-          const lostByFlight = !c.isFlier && this.player.flightAltitude >= P.ignoreFlightAltitude;
+          const anchor = c.homeAnchor || c.chaseOrigin;
+          const maxLeash = c.homeAnchor ? B.FAUNA.nestMaxLeashRadius : P.maxChaseDistanceFromOrigin;
+          const distFromOrigin = Math.hypot(c.x - anchor.x, c.z - anchor.z);
+          const lostByFlight = !c.isFlier && !c.isBoss && this.player.flightAltitude >= P.ignoreFlightAltitude;
 
           if (c.chaseStamina <= 0) {
             c.chaseStamina = 0;
             c.aiState = "panting";
-            c.stateTimer = P.pantDuration; // 3s panting
+            c.stateTimer = c.isBoss ? 1.6 : P.pantDuration;
           } else if (
             c.patience <= 0 ||
             distToPlayer > P.loseTrackRadius ||
-            distFromOrigin > P.maxChaseDistanceFromOrigin ||
+            distFromOrigin > maxLeash ||
             lostByFlight
           ) {
             this.enterAIDisengage(c);
           } else {
-            // Chase and execute special skill or melee cone telegraph
             c.facingYaw = Math.atan2(this.player.x - c.x, this.player.z - c.z);
+            const enraged = c.isBoss && c.hp <= c.maxHp * B.FAUNA.bossEnrageThreshold;
 
-            let usedSpecial = false;
-            if (c.specialSkillId && c.specialSkillCd <= 0 && c.actionLockTimer <= 0) {
-              const sk = B.SKILLS[c.specialSkillId];
-              if (c.specialSkillId === "enemy_venom_spit" && distToPlayer >= sk.minDist && distToPlayer <= sk.maxDist) {
-                c.specialSkillCd = sk.cooldown;
-                this.queueSkillWithWindup(c, sk, c.atk, c.scale);
-                usedSpecial = true;
-              } else if (c.specialSkillId === "enemy_armor_charge" && distToPlayer >= 3.5 && distToPlayer <= sk.dashDistance) {
-                c.specialSkillCd = sk.cooldown;
-                this.queueSkillWithWindup(c, sk, c.atk, c.scale);
-                usedSpecial = true;
-              } else if (c.specialSkillId !== 'enemy_venom_spit' && c.specialSkillId !== 'enemy_armor_charge' && sk && distToPlayer <= (sk.maxRange || sk.range || sk.dashDistance || sk.baseRange || sk.radius || 7)) {
-                c.specialSkillCd = sk.cooldown;
-                this.queueSkillWithWindup(c, sk, c.atk, c.scale);
-                usedSpecial = true;
-              }
-            }
-
-            if (!usedSpecial) {
+            const special =
+              c.specialSkillCd <= 0 && c.actionLockTimer <= 0
+                ? this.selectEnemySpecial(c, distToPlayer)
+                : null;
+            if (special) {
+              c.specialSkillCd = special.cooldown * (enraged ? B.FAUNA.bossEnrageCdMult : 1);
+              this.queueSkillWithWindup(c, special, c.atk, c.scale);
+              c.lastSpecialId = special.id;
+            } else {
               const meleeSk = B.SKILLS.enemy_melee_cone;
-              const meleeRange = meleeSk.baseRange + c.scale * 0.6;
+              const meleeRange = meleeSk.baseRange + c.scale * 0.65;
               if (distToPlayer <= meleeRange && c.attackCd <= 0 && c.actionLockTimer <= 0) {
-                c.attackCd = meleeSk.cooldown;
+                c.attackCd = meleeSk.cooldown * (enraged ? 0.8 : 1);
                 this.queueSkillWithWindup(c, meleeSk, c.atk, c.scale);
               } else if (distToPlayer > meleeRange * 0.8 && canMove) {
-                const spd = c.speed * P.chaseSpeedMult * slowMult;
+                const enrageSpd = enraged ? B.FAUNA.bossEnrageSpeedMult : 1.0;
+                const spd = c.speed * P.chaseSpeedMult * enrageSpd * slowMult;
                 const dx = this.player.x - c.x;
                 const dz = this.player.z - c.z;
                 c.x += (dx / distToPlayer) * spd * dt;
                 c.z += (dz / distToPlayer) * spd * dt;
                 this.clampToWorldBounds(c);
                 c.animName = "Walk";
-              } else {
+              } else if (c.actionLockTimer <= 0) {
                 c.animName = "Idle";
               }
             }
           }
         } else {
           // 'wander' or 'forage'
-          // Only carnivore & apex proactively aggro within 22m; omnivore only counter-attacks when hit!
+          const aggroR = c.homeAnchor ? Math.min(P.aggroRadius, 18.5) : P.aggroRadius;
           if (
             (c.diet === "carnivore" || c.diet === "apex") &&
-            distToPlayer <= P.aggroRadius &&
-            (c.isFlier || this.player.flightAltitude < P.ignoreFlightAltitude)
+            distToPlayer <= aggroR &&
+            (c.isFlier || c.isBoss || this.player.flightAltitude < P.ignoreFlightAltitude)
           ) {
             c.aiState = "alert";
-            c.stateTimer = P.alertDuration; // 0.6s roar
+            c.stateTimer = P.alertDuration;
             c.patience = c.patienceMax;
-            c.chaseOrigin = { x: c.x, z: c.z };
+            c.chaseOrigin = c.homeAnchor ? { ...c.homeAnchor } : { x: c.x, z: c.z };
           } else if (c.diet === "herbivore" && distToPlayer < 13 && playerMetrics.bodyScale >= c.scale) {
             c.aiState = "flee";
             c.stateTimer = 4.0;
           } else {
-            this.stepAIWanderOrForage(c, dt, slowMult, canMove, true);
+            this.stepAIWanderOrForage(c, dt, slowMult, canMove, !c.homeAnchor);
           }
         }
 
         c.y = this.world.getTerrainHeight(c.x, c.z);
 
-        // Advance AI sprite animation
         const clip = this.animator.getClip(c.animName, "down", c.rigSpeciesId);
         c.animTimer += dt;
         const step = 1 / Math.max(8, clip.fps);
@@ -1182,10 +1727,23 @@
     stepAIWanderOrForage(c, dt, slowMult, canMove, allowForage) {
       const now = this.simTime;
       c.aiTimer -= dt;
-      if (c.aiTimer <= 0 || !c.targetPos) {
-        c.aiTimer = 2.0 + Math.random() * 2.5;
+
+      // Dây xích lãnh thổ tổ: Boss và cư dân canh tổ chỉ đi tuần tra quanh homeAnchor (không dồn cục khắp map!)
+      if (c.homeAnchor) {
+        if (c.aiTimer <= 0 || !c.targetPos) {
+          c.aiTimer = 2.4 + Math.random() * 2.4;
+          const a = Math.random() * Math.PI * 2;
+          const r = 3.0 + Math.random() * (B.FAUNA.nestPatrolRadius - 3.0);
+          c.targetPos = {
+            x: c.homeAnchor.x + Math.sin(a) * r,
+            z: c.homeAnchor.z + Math.cos(a) * r,
+          };
+          this.clampToWorldBounds(c.targetPos);
+        }
+      } else if (c.aiTimer <= 0 || !c.targetPos) {
+        c.aiTimer = 2.2 + Math.random() * 2.8;
         let nearestFood = null;
-        let bestDist = 24;
+        let bestDist = 20;
         if (allowForage) {
           for (const f of this.world.foods) {
             if (f.depletedUntil > now) continue;
@@ -1202,33 +1760,47 @@
         } else {
           if (c.aiState !== "recover") c.aiState = "wander";
           const a = Math.random() * Math.PI * 2;
-          c.targetPos = { x: c.x + Math.sin(a) * 14, z: c.z + Math.cos(a) * 14 };
+          c.targetPos = { x: c.x + Math.sin(a) * 15, z: c.z + Math.cos(a) * 15 };
+          this.clampToWorldBounds(c.targetPos);
         }
       }
 
-      const dx = c.targetPos.x - c.x;
-      const dz = c.targetPos.z - c.z;
+      let dx = c.targetPos.x - c.x;
+      let dz = c.targetPos.z - c.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 1.6 && canMove) {
+
+      // Lực tách đàn nhẹ cho quái lang thang để không đứng chồng khít lên nhau
+      if (!c.homeAnchor && canMove) {
+        for (const other of this.creatures) {
+          if (other === c || other.isKin) continue;
+          const odx = c.x - other.x;
+          const odz = c.z - other.z;
+          const od = Math.hypot(odx, odz);
+          if (od > 0.01 && od < 4.2) {
+            dx += (odx / od) * 2.2;
+            dz += (odz / od) * 2.2;
+          }
+        }
+      }
+
+      const moveLen = Math.hypot(dx, dz);
+      if (dist > 1.6 && moveLen > 0.01 && canMove) {
         const spd = c.speed * B.AI_PURSUIT.wanderSpeedMult * slowMult;
-        c.x += (dx / dist) * spd * dt;
-        c.z += (dz / dist) * spd * dt;
+        c.x += (dx / moveLen) * spd * dt;
+        c.z += (dz / moveLen) * spd * dt;
         this.clampToWorldBounds(c);
         c.facingYaw = Math.atan2(dx, dz);
         c.animName = "Walk";
       } else {
         c.animName = "Idle";
         if (c.targetPos?.foodRef && c.targetPos.foodRef.depletedUntil <= now) {
-          c.targetPos.foodRef.depletedUntil = now + 22;
+          c.targetPos.foodRef.depletedUntil = now + 24;
           c.hp = Math.min(c.maxHp, c.hp + 14);
           c.targetPos = null;
         }
       }
     }
 
-    /**
-     * Updates Poison Stacks (with `venom_chain` spreading!), Slow, Root, Stun, and True Multi-Frame Dash
-     */
     updateEntityStatusAndDash(ent, dt) {
       if (ent.slowTimer > 0) {
         ent.slowTimer = Math.max(0, ent.slowTimer - dt);
@@ -1236,38 +1808,63 @@
       }
       if (ent.rootTimer > 0) ent.rootTimer = Math.max(0, ent.rootTimer - dt);
       if (ent.stunTimer > 0) ent.stunTimer = Math.max(0, ent.stunTimer - dt);
+      if (ent.overchargeTimer > 0) ent.overchargeTimer = Math.max(0, ent.overchargeTimer - dt);
 
-      // Poison Stacks tick every 0.5s
+      if (ent.shieldTimer > 0) {
+        ent.shieldTimer = Math.max(0, ent.shieldTimer - dt);
+        if (ent.shieldTimer <= 0) ent.shieldHp = 0;
+      }
+
+      // Frost stack decay
+      if (ent.frostStacks && ent.frostStacks.length > 0) {
+        for (let i = ent.frostStacks.length - 1; i >= 0; i--) {
+          ent.frostStacks[i].remaining -= dt;
+          if (ent.frostStacks[i].remaining <= 0) ent.frostStacks.splice(i, 1);
+        }
+      }
+
+      // Passive Player Regeneration (`cellular_regen`) & Auto Cryo Shield (`cryo_ward`)
+      if (ent.isPlayer && !ent.isDead) {
+        const passives = this.evo.getPassiveBonuses();
+        const safeSec = this.simTime - (ent.lastDamagedAt || -999);
+        if (passives.outOfCombatRegenPctPerSec > 0 && safeSec >= 4.0 && ent.hp < ent.maxHp) {
+          ent.hp = Math.min(ent.maxHp, ent.hp + (ent.maxHp * passives.outOfCombatRegenPctPerSec * dt) / 100);
+        }
+        if (passives.autoCryoShieldPct > 0 && safeSec >= 12.0 && ent.shieldHp <= 0) {
+          ent.shieldHp = Math.round((ent.maxHp * passives.autoCryoShieldPct) / 100);
+          ent.shieldTimer = 999;
+        }
+      }
+
+      // 1. Poison Stacks tick every 0.5s
       if (ent.poisonStacks && ent.poisonStacks.length > 0) {
         for (let i = ent.poisonStacks.length - 1; i >= 0; i--) {
           ent.poisonStacks[i].remaining -= dt;
-          if (ent.poisonStacks[i].remaining <= 0) {
-            ent.poisonStacks.splice(i, 1);
-          }
+          if (ent.poisonStacks[i].remaining <= 0) ent.poisonStacks.splice(i, 1);
         }
         ent.poisonTickAcc = (ent.poisonTickAcc || 0) + dt;
         const tickInt = B.STATUS.poisonTickInterval || 0.5;
         if (ent.poisonTickAcc >= tickInt && ent.poisonStacks.length > 0) {
           ent.poisonTickAcc -= tickInt;
           const totalDps = ent.poisonStacks.reduce((s, st) => s + st.dmgPerSec, 0);
-          let tickDmg = totalDps * tickInt;
+          const tickDmg = totalDps * tickInt;
 
           if (ent.isPlayer) {
             const passives = this.evo.getPassiveBonuses();
             const resistMult = Math.max(0, 1 - passives.poisonResistPct / 100);
-            ent.hp -= tickDmg * resistMult;
+            const unshielded = this.absorbDamageWithShield(ent, tickDmg * resistMult);
+            ent.hp -= unshielded;
             if (ent.hp <= 0) {
               this.handlePlayerDeath("Trúng nọc độc");
               return;
             }
           } else {
             this.damageAICreature(ent, tickDmg);
-            // Mutation `venom_chain` (Độc Lan Truyền): jumps to up to `level` targets within 6m
             const passives = this.evo.getPassiveBonuses();
             if (passives.venomChainTargets > 0) {
               let jumped = 0;
               for (const other of this.creatures) {
-                if (other !== ent && other.hp > 0 && (!other.poisonStacks || other.poisonStacks.length === 0)) {
+                if (other !== ent && !other.isKin && other.hp > 0 && (!other.poisonStacks || other.poisonStacks.length === 0)) {
                   if (Math.hypot(other.x - ent.x, other.z - ent.z) <= 6.0) {
                     this.addPoisonStack(other, ent.poisonStacks[0].dmgPerSec, 2.5);
                     jumped++;
@@ -1282,7 +1879,73 @@
         ent.poisonTickAcc = 0;
       }
 
-      // True Multi-Frame Dash (`hitCapsule` along step p0 -> p1, hitting each target once)
+      // 2. Burn Stacks (Thiêu Đốt) tick every 0.5s
+      if (ent.burnStacks && ent.burnStacks.length > 0) {
+        for (let i = ent.burnStacks.length - 1; i >= 0; i--) {
+          ent.burnStacks[i].remaining -= dt;
+          if (ent.burnStacks[i].remaining <= 0) ent.burnStacks.splice(i, 1);
+        }
+        ent.burnTickAcc = (ent.burnTickAcc || 0) + dt;
+        const tickInt = B.STATUS.burnTickInterval || 0.5;
+        if (ent.burnTickAcc >= tickInt && ent.burnStacks.length > 0) {
+          ent.burnTickAcc -= tickInt;
+          const totalDps = ent.burnStacks.reduce((s, st) => s + st.dmgPerSec, 0);
+          const tickDmg = totalDps * tickInt;
+          if (ent.isPlayer) {
+            const passives = this.evo.getPassiveBonuses();
+            const resistMult = Math.max(0, 1 - passives.fireResistPct / 100);
+            const unshielded = this.absorbDamageWithShield(ent, tickDmg * resistMult);
+            ent.hp -= unshielded;
+            if (ent.hp <= 0) {
+              this.handlePlayerDeath("Thiêu đốt bởi Lửa Dung Nham");
+              return;
+            }
+          } else {
+            this.damageAICreature(ent, tickDmg);
+          }
+        }
+      } else {
+        ent.burnTickAcc = 0;
+      }
+
+      // 3. Parabolic Leap Slam (`leap_slam` — Ếch Nhảy Núi Lửa)
+      if (ent.leapState) {
+        const ls = ent.leapState;
+        ls.elapsed += dt;
+        const t = Math.min(1, ls.elapsed / ls.duration);
+        ent.x = ls.startX + (ls.endX - ls.startX) * t;
+        ent.z = ls.startZ + (ls.endZ - ls.startZ) * t;
+        ent.y = this.world.getTerrainHeight(ent.x, ent.z);
+        ent.flightAltitude = 4 * ls.arcHeight * t * (1 - t);
+
+        if (t >= 1) {
+          ent.flightAltitude = ent.isFlier ? 2.6 : 0;
+          ent.leapState = null;
+          const expR = ls.skillDef.explosionRadius || 4.0;
+          const targets = ent.isPlayer ? this.creatures.slice() : [this.player];
+          for (const target of targets) {
+            if (!target || target.isDead || target.hp <= 0) continue;
+            if (CS.hitCircle({ x: ent.x, z: ent.z }, expR, target, (target.scale || 1) * 0.65)) {
+              this.applyHitToTarget(ent, target, ls.dmg, ls.skillDef, Math.atan2(target.x - ent.x, target.z - ent.z));
+            }
+          }
+          if (ls.skillDef.zoneRadius) {
+            this.spawnGroundZone(ent, ent.x, ent.z, ls.skillDef);
+          }
+          this.particles.push({
+            x: ent.x,
+            y: ent.y + 0.6,
+            z: ent.z,
+            color: "#f97316",
+            radius: expR,
+            life: 0.45,
+            maxLife: 0.45,
+          });
+        }
+        return;
+      }
+
+      // 4. True Multi-Frame Dash (`hitCapsule`)
       if (ent.dashState) {
         const ds = ent.dashState;
         const stepDt = Math.min(dt, ds.remaining);
@@ -1330,10 +1993,17 @@
       const epGain = Math.round(c.epDrop * epMult);
 
       this.evo.currentLifeEP += epGain;
-      for (const reward of this.missions.advance(c.isBoss ? 'boss' : 'kill', c.isBoss ? 'boss' : c.speciesId)) this.pushToast(`Nhiệm vụ: ${reward}`, '#a3e635');
+      for (const reward of this.missions.advance("kill", c.speciesId)) {
+        this.pushToast(`🎯 ${reward}`, "#a3e635");
+      }
+      if (c.isBoss) {
+        for (const reward of this.missions.advance("boss", "boss")) {
+          this.pushToast(`👑 ${reward}`, "#fde047");
+        }
+      }
       this.renderMissionPanel();
       this.player.hunger = Math.min(this.player.maxHunger, this.player.hunger + 30);
-      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 16);
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 18);
 
       const cellSize = B.GROWTH.antiFarmCellSize || 22;
       const cellX = Math.floor(c.x / cellSize);
@@ -1345,12 +2015,13 @@
       if (geneRes.antiFarmBlocked) {
         msg += ` | (Ô 22m này đã cạn mẫu gen ${c.name}!)`;
       } else if (geneRes.addedSamples > 0) {
-        msg += ` | +1 ${geneRes.geneName} (Hiện có: ${geneRes.totalForGene})`;
+        msg += ` | +1 ${geneRes.geneName} (${geneRes.totalForGene})`;
       }
 
-      this.pushToast(msg, "#34d399");
+      this.pushToast(msg, c.isBoss ? "#fde047" : "#34d399");
       this.evo.saveToStorage();
       this.syncPlayerStatsWithGrowth();
+      this.scaleEnemyStats();
       this.updateAllUI();
     }
 
@@ -1363,7 +2034,9 @@
         if (dist <= radius) {
           f.depletedUntil = now + 28;
           this.evo.currentLifeEP += f.epReward;
-          for (const reward of this.missions.advance('harvest', 'food')) this.pushToast(`Nhiệm vụ: ${reward}`, '#a3e635');
+          for (const reward of this.missions.advance("harvest", "food")) {
+            this.pushToast(`🎯 ${reward}`, "#a3e635");
+          }
           this.renderMissionPanel();
           this.player.hunger = Math.min(this.player.maxHunger, this.player.hunger + f.hungerRestore);
           this.player.hp = Math.min(this.player.maxHp, this.player.hp + 8);
@@ -1382,6 +2055,7 @@
           this.pushToast(msg, f.color);
           this.evo.saveToStorage();
           this.syncPlayerStatsWithGrowth();
+          this.scaleEnemyStats();
           this.updateAllUI();
           break;
         }
@@ -1408,37 +2082,121 @@
     }
 
     // =========================================================================
-    // Reproduction resets evolution; death retains 80% of evolution.
+    // SINH SẢN & CHỌN CẤY MẪU PHÔI BỘ PHẬN SANG ĐỜI MỚI
     // =========================================================================
 
     openReproductionModal() {
       if (this.openMenu || this.player.isDead) return;
       const state = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
-      if (!state.canReproduce) { this.pushToast(`Chưa thể sinh sản: ${state.missingText}`, '#f59e0b'); return; }
+      if (!state.canReproduce) {
+        this.pushToast(`Chưa thể sinh sản: ${state.missingText}`, "#f59e0b");
+        return;
+      }
+      const parts = window.HYBRID_PARTS;
+      const unequippedBlueprints = this.evo.unlockedParts.filter((id) => this.evo.equippedParts[parts[id]?.group] !== id);
+      this.selectedBreedImplant = unequippedBlueprints[0] || "";
       this.renderReproductionModal();
-      this.setMenu('reproModal');
+      this.setMenu("reproModal");
     }
 
     renderReproductionModal() {
-      const body = document.getElementById('reproModalBody');
+      const body = document.getElementById("reproModalBody");
       const active = this.evo.equippedSkills.filter(Boolean).length;
+      const parts = window.HYBRID_PARTS;
+      const groupLabels = window.HYBRID_GROUP_LABELS || { Head: "Đầu", Body: "Thân", Wings: "Cánh", Tail: "Đuôi/Lõi" };
+      const candidates = this.evo.unlockedParts.filter((id) => parts[id] && this.evo.equippedParts[parts[id].group] !== id);
+
+      const currentSummary = Object.entries(this.evo.equippedParts)
+        .map(([g, id]) => `${groupLabels[g] || g}: <strong>${id && parts[id] ? parts[id].icon + " " + parts[id].name : "Nguyên thuỷ"}</strong>`)
+        .join(" • ");
+
       body.innerHTML = `<div class="info-box">
-        <h4>Sinh sản cá thể lai của bạn</h4>
-        <p>Thế hệ mới ở seed mới. EP hiện tại ${this.evo.getTotalEP()} về 0.
-        Giữ nguyên bộ phận, nhánh gen và điểm gen; mỗi lần sinh sản cộng chỉ số gốc (tối đa 50%).</p>
-        <p>${active >= 2 ? `Có ${active} kỹ năng chủ động: dòng lai này được lưu thành loài mới. Chỉ giữ 3 loài gần nhất.` : `Mới có ${active}/2 kỹ năng chủ động: sinh sản vẫn được nhưng đời này chưa lưu thành loài mới.`}</p>
-        <button id="btnConfirmHybridBreed" class="ui-btn btn-reproduce">Xác nhận sinh sản</button>
+        <h4>🪺 Sinh Sản & Cấy Ghép Bộ Phận Cho Thế Hệ #${this.evo.generation + 1}</h4>
+        <p style="font-size:12px; color:#cbd5e1; line-height:1.5;">
+          • <strong>Cơ thể hiện tại:</strong> ${currentSummary}<br/>
+          • <strong>Quy tắc tiến hoá:</strong> Hoàn thành nhiệm vụ chỉ thu <em>Mẫu Phôi</em>. Phải chọn cấy tại bước Sinh Sản này thì bộ phận mới gắn lên đời con và mở khóa kỹ năng tương ứng trong <strong>Hồ sơ [C]</strong>!<br/>
+          • Thế hệ mới sinh ra tại Seed mới, EP về 0, nhận thêm <strong>+3,5% HP & ATK vĩnh viễn</strong> (tích lũy tối đa +50%).
+        </p>
+
+        <h4 style="margin-top:12px;">Chọn 1 Mẫu Phôi Bộ Phận để Cấy cho Đời Con (${candidates.length} mẫu khả dụng)</h4>
+        <div class="implant-grid">
+          <div class="implant-card ${this.selectedBreedImplant === "" ? "selected" : ""}" data-implant-pick="">
+            <div style="font-weight:800; color:#e2e8f0; margin-bottom:4px;">🧬 Giữ Nguyên Bộ Phận Hiện Tại</div>
+            <div style="font-size:11px; color:#94a3b8;">Không thay đổi các bộ phận đang cấy; chỉ tăng thưởng chỉ số thế hệ mới.</div>
+          </div>
+          ${candidates
+            .map((id) => {
+              const part = parts[id];
+              const current = this.evo.equippedParts[part.group] ? parts[this.evo.equippedParts[part.group]] : null;
+              const skillNames = part.skills.map((sk) => `${B.SKILLS[sk]?.icon || ""} ${B.SKILLS[sk]?.name || sk}`).join(", ");
+              const sb = part.statBonus || {};
+              const statLine = [
+                sb.hp ? `+${sb.hp} HP` : "",
+                sb.atk ? `+${sb.atk} ATK` : "",
+                sb.speed ? `${sb.speed > 0 ? "+" : ""}${sb.speed} Tốc chạy` : "",
+              ].filter(Boolean).join(" · ");
+              return `<div class="implant-card ${part.isElemental ? "elemental" : ""} ${this.selectedBreedImplant === id ? "selected" : ""}" data-implant-pick="${id}">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                  <strong style="color:#5eead4; font-size:13px;">${part.icon} ${part.name}</strong>
+                  <span class="badge-status badge-blueprint">${groupLabels[part.group] || part.group}</span>
+                </div>
+                <div style="font-size:11px; color:#fde68a; margin-bottom:3px;">${current ? `Thay thế: ${current.name}` : "Cấy vào khe trống"} ${statLine ? `• ${statLine}` : ""}</div>
+                <div style="font-size:11px; color:#cbd5e1;">Mở kỹ năng: <strong>${skillNames}</strong></div>
+                ${part.basicEffectName ? `<div style="font-size:10.5px; color:#bef264; margin-top:2px;">Đánh thường: ${part.basicEffectName}</div>` : ""}
+              </div>`;
+            })
+            .join("")}
+        </div>
+
+        <p style="font-size:11.5px; color:#cbd5e1;">
+          ${
+            active >= 2
+              ? `✅ Đang gắn ${active} kỹ năng chủ động: Hình dạng và trọn bộ ${active} kỹ năng của đời bố mẹ sẽ được lưu thành Tổ Giống Lai đối thủ ở các đời sau!`
+              : `ℹ️ Đang gắn ${active}/2 kỹ năng chủ động: Vẫn sinh sản bình thường nhưng đời bố mẹ chưa lưu thành Tổ Giống Lai mới.`
+          }
+        </p>
+
+        <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
+          <button id="btnConfirmHybridBreed" class="ui-btn btn-reproduce" style="padding:9px 18px; font-size:13px;">
+            🪺 Xác Nhận Sinh Sản & Cấy Bộ Phận
+          </button>
+        </div>
       </div>`;
-      document.getElementById('btnConfirmHybridBreed').addEventListener('click', () => {
+
+      body.querySelectorAll("[data-implant-pick]").forEach((card) => {
+        card.addEventListener("click", () => {
+          this.selectedBreedImplant = card.dataset.implantPick || "";
+          this.renderReproductionModal();
+        });
+      });
+
+      document.getElementById("btnConfirmHybridBreed").addEventListener("click", () => {
         const state = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
-        if (!state.canReproduce) { this.setMenu(null); this.pushToast(`Chưa thể sinh sản: ${state.missingText}`); return; }
-        const result = this.evo.breedHybrid();
+        if (!state.canReproduce) {
+          this.setMenu(null);
+          this.pushToast(`Chưa thể sinh sản: ${state.missingText}`);
+          return;
+        }
+        if (this.openMenu !== "reproModal") return;
+        const implantId = this.selectedBreedImplant || null;
+        const result = this.evo.breedHybrid(implantId);
+        if (!result) {
+          this.renderReproductionModal();
+          return;
+        }
         this.setMenu(null);
         this.world.initWithSeed(result.newSeed);
-        this.initPlayerState(); this.spawnAIFauna();
+        this.initPlayerState();
+        this.spawnAIFauna();
         this.missions = new window.HybridMissions(this.evo);
-        this.updateAllUI(); this.renderMissionPanel();
-        this.pushToast(`Thế hệ #${result.generation}: EP về 0, chỉ số sinh sản +${result.newBonus}%. ${result.archived ? 'Giống lai đã được lưu và tạo tổ.' : 'Chưa lưu loài: cần 2 kỹ năng chủ động.'}`, '#2dd4bf');
+        this.updateAllUI();
+        this.renderMissionPanel();
+        this.pushToast(
+          `Thế hệ #${result.generation}: ${
+            result.implantedPartName ? `Đã cấy [${result.implantedPartName}] — mở Hồ sơ [C] để gắn kỹ năng mới!` : "Giữ bộ phận cũ."
+          } Chỉ số sinh sản +${result.newBonus}%.`,
+          "#2dd4bf"
+        );
       });
     }
 
@@ -1452,7 +2210,7 @@
       this.missions = new window.HybridMissions(this.evo);
       this.renderMissionPanel();
       this.pushToast(
-        `Tử vong (${causeText})! Mất 20% EP (-${res.epLost} EP) & mất ${res.lostSamplesCount} mẫu gen chưa giải mã. Giữ 80% EP (${res.epInherited} EP), loài [${this.evo.getCurrentSpecies().name}] & ${res.keptMutCount} đột biến đã truyền!`,
+        `Tử vong (${causeText})! Mất 20% EP (-${res.epLost} EP). Kế thừa 80% EP (${res.epInherited} EP), giữ toàn bộ bộ phận đã cấy và nhánh gen!`,
         "#f43f5e"
       );
 
@@ -1461,6 +2219,7 @@
 
     resetAllProgress() {
       localStorage.removeItem(this.evo.STORAGE_KEY);
+      if (this.evo.LEGACY_KEY_V2) localStorage.removeItem(this.evo.LEGACY_KEY_V2);
       localStorage.removeItem(this.evo.LEGACY_KEY_V1);
       this.evo.resetToFreshLineage();
       this.world.initWithSeed(this.evo.currentSeed);
@@ -1469,7 +2228,7 @@
       this.missions = new window.HybridMissions(this.evo);
       this.updateAllUI();
       this.renderMissionPanel();
-      this.pushToast("Đã khởi tạo lại toàn bộ dòng giống về Thế hệ #1 (Nguyên Thuỷ)!", "#38bdf8");
+      this.pushToast("Đã khởi tạo lại toàn bộ dòng giống về Thế hệ #1!", "#38bdf8");
     }
 
     // =========================================================================
@@ -1535,8 +2294,8 @@
       if (this.keys["q"] || this.keys["arrowleft"]) this.camera.yaw -= 1.8 * dt;
       if (this.keys["e"] || this.keys["arrowright"]) this.camera.yaw += 1.8 * dt;
 
-      // Player Movement (blocked if stunned, rooted, or currently mid-dash)
-      if (!this.player.dashState && this.player.stunTimer <= 0 && this.player.rootTimer <= 0) {
+      // Player Movement (blocked if stunned, rooted, leaping, or currently mid-dash)
+      if (!this.player.dashState && !this.player.leapState && this.player.stunTimer <= 0 && this.player.rootTimer <= 0) {
         let inX = this.joystick.dx;
         let inY = -this.joystick.dy;
         if (this.keys["w"] || this.keys["arrowup"]) inY += 1;
@@ -1557,6 +2316,7 @@
 
         const slowMult = this.player.slowTimer > 0 ? Math.max(0.25, 1 - (this.player.slowPct || 0) / 100) : 1.0;
         let speed = metrics.baseSpeed * slowMult;
+        if (this.player.overchargeTimer > 0) speed *= 1.28;
         if (weather.id === "thermal_gale") speed *= 1.12;
 
         if (inLen > 0.08) {
@@ -1586,7 +2346,7 @@
       this.player.y = this.world.getTerrainHeight(this.player.x, this.player.z);
       const waterDepth = this.world.getWaterDepth(this.player.x, this.player.z);
       this.player.inWater = waterDepth > 0.05 && this.player.flightAltitude < 0.4;
-      if (this.camlockEnabled && !this.player.dashState) {
+      if (this.camlockEnabled && !this.player.dashState && !this.player.leapState) {
         this.player.facingYaw = this.camera.yaw;
       }
 
@@ -1595,7 +2355,7 @@
         this.player.flightAltitude += (target - this.player.flightAltitude) * Math.min(1, 4 * dt);
         this.player.stamina = Math.max(0, this.player.stamina - 7.5 * (weather.id === "thermal_gale" ? 0.7 : 1) * dt);
         if (this.player.stamina === 0) this.player.isFlying = false;
-      } else {
+      } else if (!this.player.leapState) {
         this.player.flightAltitude = Math.max(0, this.player.flightAltitude - 14 * dt);
         const regen = 14 * passives.staminaRegenMultiplier * weather.staminaMult * dt;
         this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + regen);
@@ -1627,8 +2387,8 @@
       // 1. Update Windup Telegraphs
       for (let i = this.telegraphs.length - 1; i >= 0; i--) {
         const tg = this.telegraphs[i];
-        // Follow caster position during windup for melee cone/circle/dash
-        if (tg.caster && !tg.caster.isDead && tg.skillDef.shape !== "arc_projectile") {
+        const fixedGround = ["arc_projectile", "leap_slam", "meteor_barrage"].includes(tg.skillDef.shape);
+        if (tg.caster && !tg.caster.isDead && !fixedGround) {
           tg.x = tg.caster.x;
           tg.z = tg.caster.z;
         }
@@ -1651,7 +2411,7 @@
         let hitTarget = null;
         const pool = p.caster.isPlayer ? this.creatures : [this.player];
         for (const t of pool) {
-          if (!t || t.isDead || t.hp <= 0) continue;
+          if (!t || t.isDead || t.hp <= 0 || (p.caster.isPlayer && t.isKin)) continue;
           const tRad = (t.scale || 1.0) * 0.65;
           if (CS.hitCircle(p, p.radius, t, tRad)) {
             hitTarget = t;
@@ -1662,21 +2422,26 @@
         if (hitTarget) {
           this.applyHitToTarget(p.caster, hitTarget, p.dmg, p.skillDef, Math.atan2(p.vx, p.vz));
           if (p.skillDef.zoneRadius) {
-            this.spawnPoisonGroundZone(p.caster, p.x, p.z, p.skillDef);
+            this.spawnGroundZone(p.caster, p.x, p.z, p.skillDef);
           }
           this.linearProjectiles.splice(i, 1);
         } else if (p.traveled >= p.maxRange) {
           if (p.skillDef.zoneRadius) {
-            this.spawnPoisonGroundZone(p.caster, p.x, p.z, p.skillDef);
+            this.spawnGroundZone(p.caster, p.x, p.z, p.skillDef);
           }
           this.linearProjectiles.splice(i, 1);
         }
       }
 
-      // 3. Update Parabolic Arc Projectiles (`arcProjectiles` — Quăng Đá)
+      // 3. Update Parabolic Arc Projectiles (`arcProjectiles` — Quăng Đá / Cầu Dung Nham / Mưa Thiên Thạch)
       for (let i = this.arcProjectiles.length - 1; i >= 0; i--) {
         const ap = this.arcProjectiles[i];
-        ap.elapsed += dt;
+        if (ap.elapsed < 0) {
+          ap.elapsed += dt;
+          if (ap.elapsed < 0) continue;
+        } else {
+          ap.elapsed += dt;
+        }
         const t = Math.min(1, ap.elapsed / ap.duration);
         ap.x = ap.startX + (ap.endX - ap.startX) * t;
         ap.z = ap.startZ + (ap.endZ - ap.startZ) * t;
@@ -1687,17 +2452,20 @@
           // Explode AoE at landing spot
           const pool = ap.caster.isPlayer ? this.creatures.slice() : [this.player];
           for (const target of pool) {
-            if (!target || target.isDead || target.hp <= 0) continue;
+            if (!target || target.isDead || target.hp <= 0 || (ap.caster.isPlayer && target.isKin)) continue;
             const tRad = (target.scale || 1.0) * 0.65;
             if (CS.hitCircle({ x: ap.endX, z: ap.endZ }, ap.explosionRadius, target, tRad)) {
               this.applyHitToTarget(ap.caster, target, ap.dmg, ap.skillDef, 0);
             }
           }
+          if (ap.skillDef && ap.skillDef.zoneRadius) {
+            this.spawnGroundZone(ap.caster, ap.endX, ap.endZ, ap.skillDef);
+          }
           this.particles.push({
             x: ap.endX,
             y: ap.endY + 0.5,
             z: ap.endZ,
-            color: "#d97706",
+            color: ap.skillDef?.particleColor || ap.color || "#d97706",
             radius: ap.explosionRadius,
             life: 0.45,
             maxLife: 0.45,
@@ -1706,7 +2474,7 @@
         }
       }
 
-      // 4. Update Ground Zones (`groundZones` — Vùng Độc)
+      // 4. Update Ground Zones (`groundZones` — Vùng Độc / Thảm Dung Nham)
       for (let i = this.groundZones.length - 1; i >= 0; i--) {
         const gz = this.groundZones[i];
         gz.remaining -= dt;
@@ -1715,7 +2483,7 @@
         const pool = gz.caster.isPlayer ? this.creatures.slice() : [this.player];
         // Continuous slow while inside zone
         for (const t of pool) {
-          if (!t || t.isDead || t.hp <= 0) continue;
+          if (!t || t.isDead || t.hp <= 0 || (gz.caster.isPlayer && t.isKin)) continue;
           if (CS.hitCircle(gz, gz.radius, t, (t.scale || 1.0) * 0.5)) {
             t.slowPct = Math.max(t.slowPct || 0, gz.slowPct);
             t.slowTimer = Math.max(t.slowTimer || 0, gz.slowDuration);
@@ -1724,17 +2492,30 @@
 
         if (gz.tickAcc >= gz.tickInterval) {
           gz.tickAcc -= gz.tickInterval;
+          const isFire = gz.zoneType === "fire";
           for (const t of pool) {
-            if (!t || t.isDead || t.hp <= 0) continue;
+            if (!t || t.isDead || t.hp <= 0 || (gz.caster.isPlayer && t.isKin)) continue;
             if (CS.hitCircle(gz, gz.radius, t, (t.scale || 1.0) * 0.5)) {
               if (t.isPlayer) {
-                const resistMult = Math.max(0, 1 - passives.poisonResistPct / 100);
-                t.hp -= gz.tickDamage * resistMult;
+                const resistPct = isFire ? passives.fireResistPct : passives.poisonResistPct;
+                const resistMult = Math.max(0, 1 - (resistPct || 0) / 100);
+                const dmgAfterShield = this.absorbDamageWithShield(t, gz.tickDamage * resistMult);
+                t.hp -= dmgAfterShield;
                 t.lastDamagedAt = this.simTime;
-                if (t.hp <= 0) this.handlePlayerDeath("Trúng vùng độc");
+                if (isFire) {
+                  this.addBurnStack(t, B.STATUS.burnBaseDmgPerStack, 3.0);
+                }
+                if (t.hp <= 0) {
+                  this.handlePlayerDeath(isFire ? "Bị thiêu rụi trong Thảm Dung Nham" : "Trúng vùng độc");
+                }
               } else {
-                this.damageAICreature(t, gz.tickDamage);
-                this.addPoisonStack(t, B.STATUS.poisonBaseDmgPerStack, 3.0);
+                const dmgAfterShield = this.absorbDamageWithShield(t, gz.tickDamage);
+                this.damageAICreature(t, dmgAfterShield);
+                if (isFire) {
+                  this.addBurnStack(t, B.STATUS.burnBaseDmgPerStack, 3.0);
+                } else {
+                  this.addPoisonStack(t, B.STATUS.poisonBaseDmgPerStack, 3.0);
+                }
               }
             }
           }
@@ -1745,7 +2526,7 @@
         }
       }
 
-      // 5. Update Traps (`traps` — Bẫy Bào Tử)
+      // 5. Update Traps (`traps` — Bẫy Bào Tử / Mìn Lửa)
       for (let i = this.traps.length - 1; i >= 0; i--) {
         const tr = this.traps[i];
         if (tr.armTimer > 0) {
@@ -1761,7 +2542,7 @@
         const pool = tr.caster.isPlayer ? this.creatures.slice() : [this.player];
         let triggered = false;
         for (const t of pool) {
-          if (!t || t.isDead || t.hp <= 0) continue;
+          if (!t || t.isDead || t.hp <= 0 || (tr.caster.isPlayer && t.isKin)) continue;
           if (CS.hitCircle(tr, tr.radius, t, (t.scale || 1.0) * 0.5)) {
             triggered = true;
             break;
@@ -1769,18 +2550,22 @@
         }
 
         if (triggered) {
+          const isFireTrap = tr.skillDef?.trapElement === "fire";
           for (const t of pool) {
-            if (!t || t.isDead || t.hp <= 0) continue;
+            if (!t || t.isDead || t.hp <= 0 || (tr.caster.isPlayer && t.isKin)) continue;
             if (CS.hitCircle(tr, tr.radius * 1.15, t, (t.scale || 1.0) * 0.5)) {
               this.applyHitToTarget(tr.caster, t, tr.dmg, tr.skillDef, 0);
             }
+          }
+          if (isFireTrap && tr.skillDef?.zoneRadius) {
+            this.spawnGroundZone(tr.caster, tr.x, tr.z, tr.skillDef);
           }
           this.particles.push({
             x: tr.x,
             y: tr.y + 0.6,
             z: tr.z,
-            color: "#a3e635",
-            radius: tr.radius * 1.2,
+            color: isFireTrap ? "#f97316" : "#a3e635",
+            radius: tr.radius * 1.25,
             life: 0.45,
             maxLife: 0.45,
           });
@@ -1788,10 +2573,14 @@
         }
       }
 
-      // 6. Update Particles
+      // 6. Update Particles & Lightning Arcs
       for (let i = this.particles.length - 1; i >= 0; i--) {
         this.particles[i].life -= dt;
         if (this.particles[i].life <= 0) this.particles.splice(i, 1);
+      }
+      for (let i = this.lightningArcs.length - 1; i >= 0; i--) {
+        this.lightningArcs[i].life -= dt;
+        if (this.lightningArcs[i].life <= 0) this.lightningArcs.splice(i, 1);
       }
 
       // Advance Player sprite animation frame
@@ -1861,20 +2650,28 @@
     }
 
     drawTelegraphsAndGroundZones(ctx) {
-      // 1. Draw Active Ground Zones (`Vùng Độc`)
+      // 1. Draw Active Ground Zones (`Vùng Độc` / `Thảm Dung Nham`)
       for (const gz of this.groundZones) {
+        const isFire = gz.zoneType === "fire";
         const pts = [];
         const segs = 20;
         for (let i = 0; i < segs; i++) {
           const a = (i / segs) * Math.PI * 2;
           pts.push({ x: gz.x + Math.cos(a) * gz.radius, z: gz.z + Math.sin(a) * gz.radius });
         }
-        this.renderGroundPolygon3D(ctx, pts, "rgba(163, 230, 53, 0.34)", "#a3e635", 2);
+        this.renderGroundPolygon3D(
+          ctx,
+          pts,
+          isFire ? "rgba(249, 115, 22, 0.38)" : "rgba(163, 230, 53, 0.34)",
+          isFire ? "#fb923c" : "#a3e635",
+          2.2
+        );
       }
 
-      // 2. Draw Active Traps (`Bẫy Bào Tử`)
+      // 2. Draw Active Traps (`Bẫy Bào Tử` / `Mìn Lửa`)
       for (const tr of this.traps) {
         const armed = tr.armTimer <= 0;
+        const isFireTrap = tr.skillDef?.trapElement === "fire";
         const pts = [];
         const segs = 16;
         for (let i = 0; i < segs; i++) {
@@ -1884,13 +2681,17 @@
         this.renderGroundPolygon3D(
           ctx,
           pts,
-          armed ? "rgba(168, 85, 247, 0.32)" : "rgba(148, 163, 184, 0.2)",
-          armed ? "#a3e635" : "#94a3b8",
+          armed
+            ? isFireTrap
+              ? "rgba(249, 115, 22, 0.36)"
+              : "rgba(168, 85, 247, 0.32)"
+            : "rgba(148, 163, 184, 0.2)",
+          armed ? (isFireTrap ? "#fb923c" : "#a3e635") : "#94a3b8",
           2
         );
       }
 
-      // 3. Draw Landing Target Ring for in-flight Parabolic Boulders (`Quăng Đá`)
+      // 3. Draw Landing Target Ring for in-flight Parabolic Boulders / Meteors
       for (const ap of this.arcProjectiles) {
         const pts = [];
         const segs = 18;
@@ -1898,7 +2699,7 @@
           const a = (i / segs) * Math.PI * 2;
           pts.push({ x: ap.endX + Math.cos(a) * ap.explosionRadius, z: ap.endZ + Math.sin(a) * ap.explosionRadius });
         }
-        this.renderGroundPolygon3D(ctx, pts, "rgba(245, 158, 11, 0.28)", "#fbbf24", 2.5);
+        this.renderGroundPolygon3D(ctx, pts, "rgba(245, 158, 11, 0.28)", ap.color || "#fbbf24", 2.5);
       }
 
       // 4. Draw Windup Ground Telegraphs (Player = Teal/Amber, AI Enemy = Bright Crimson/Orange)
@@ -1911,19 +2712,21 @@
         const strokeCol = isEnemy ? "#fb7185" : "#5eead4";
         const sk = tg.skillDef;
 
-        if (sk.shape === "cone") {
+        if (sk.shape === "cone" || sk.shape === "fan_projectiles") {
           const pts = [{ x: tg.x, z: tg.z }];
-          const halfRad = ((sk.angleDeg * 0.5) * Math.PI) / 180;
+          const deg = sk.shape === "fan_projectiles" ? (sk.spreadDeg || 36) + 14 : sk.angleDeg;
+          const range = sk.shape === "fan_projectiles" ? sk.range || 18 : tg.effRange;
+          const halfRad = ((deg * 0.5) * Math.PI) / 180;
           const steps = 14;
           for (let i = 0; i <= steps; i++) {
             const a = tg.yaw - halfRad + (i / steps) * (halfRad * 2);
             pts.push({
-              x: tg.x + Math.sin(a) * tg.effRange,
-              z: tg.z + Math.cos(a) * tg.effRange,
+              x: tg.x + Math.sin(a) * range,
+              z: tg.z + Math.cos(a) * range,
             });
           }
           this.renderGroundPolygon3D(ctx, pts, fillCol, strokeCol, 2.2);
-        } else if (sk.shape === "circle" || sk.shape === "trap") {
+        } else if (sk.shape === "circle" || sk.shape === "shield_burst" || sk.shape === "trap") {
           const r = sk.radius || sk.triggerRadius || 5.0;
           const pts = [];
           for (let i = 0; i < 20; i++) {
@@ -1943,8 +2746,8 @@
           const p2 = { x: tg.x + fx * dist - px, z: tg.z + fz * dist - pz };
           const p3 = { x: tg.x + fx * dist + px, z: tg.z + fz * dist + pz };
           this.renderGroundPolygon3D(ctx, [p0, p1, p2, p3], fillCol, strokeCol, 2.2);
-        } else if (sk.shape === "arc_projectile" && tg.targetLanding) {
-          const r = sk.explosionRadius || 3.0;
+        } else if ((sk.shape === "arc_projectile" || sk.shape === "leap_slam") && tg.targetLanding) {
+          const r = sk.explosionRadius || 3.4;
           const pts = [];
           for (let i = 0; i < 18; i++) {
             const a = (i / 18) * Math.PI * 2;
@@ -1953,7 +2756,23 @@
               z: tg.targetLanding.z + Math.sin(a) * r,
             });
           }
-          this.renderGroundPolygon3D(ctx, pts, "rgba(245, 158, 11, 0.32)", "#fde047", 2.4);
+          this.renderGroundPolygon3D(
+            ctx,
+            pts,
+            isEnemy ? "rgba(244, 63, 94, 0.34)" : "rgba(245, 158, 11, 0.32)",
+            isEnemy ? "#fb7185" : "#fde047",
+            2.4
+          );
+        } else if (sk.shape === "meteor_barrage" && tg.meteorLandings) {
+          const r = sk.explosionRadius || 3.4;
+          for (const land of tg.meteorLandings) {
+            const pts = [];
+            for (let i = 0; i < 16; i++) {
+              const a = (i / 16) * Math.PI * 2;
+              pts.push({ x: land.x + Math.cos(a) * r, z: land.z + Math.sin(a) * r });
+            }
+            this.renderGroundPolygon3D(ctx, pts, fillCol, strokeCol, 2.3);
+          }
         }
       }
     }
@@ -2071,7 +2890,7 @@
         ctx.restore();
       }
 
-      // 2b. Ground Telegraphs, Toxic Zones & Traps overlaid directly on 3D terrain
+      // 2b. Ground Telegraphs, Toxic/Lava Zones & Traps overlaid directly on 3D terrain
       this.drawTelegraphsAndGroundZones(ctx);
 
       // 3. Collect 3D Billboards
@@ -2120,6 +2939,7 @@
         if (proj.visible) renderables.push({ kind: "projectile", data: pr, proj, zCam: proj.zCam });
       }
       for (const ap of this.arcProjectiles) {
+        if (ap.elapsed < 0) continue;
         const proj = this.world.project3D(ap.x, ap.y, ap.z, this.camera, W, H);
         if (proj.visible) renderables.push({ kind: "arc_boulder", data: ap, proj, zCam: proj.zCam });
       }
@@ -2148,8 +2968,8 @@
           ctx.arc(item.proj.sx, item.proj.sy, r, 0, Math.PI * 2);
           ctx.fill();
         } else if (item.kind === "arc_boulder") {
-          const r = Math.max(7, item.proj.scale * 0.9);
-          ctx.fillStyle = "#b45309";
+          const r = Math.max(7, item.proj.scale * 0.92);
+          ctx.fillStyle = item.data.color || "#b45309";
           ctx.strokeStyle = "#fde68a";
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -2177,6 +2997,27 @@
           }
           ctx.restore();
         }
+      }
+
+      // 4. Draw Chain Lightning Arcs in 3D screen space
+      for (const arc of this.lightningArcs) {
+        const p0 = this.world.project3D(arc.x0, arc.y0, arc.z0, this.camera, W, H);
+        const p1 = this.world.project3D(arc.x1, arc.y1, arc.z1, this.camera, W, H);
+        if (!p0.visible && !p1.visible) continue;
+        const mx = (p0.sx + p1.sx) * 0.5 + Math.sin(this.simTime * 55) * 10;
+        const my = (p0.sy + p1.sy) * 0.5 - 12;
+        ctx.save();
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(p0.sx, p0.sy);
+        ctx.lineTo(mx, my);
+        ctx.lineTo(p1.sx, p1.sy);
+        ctx.stroke();
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
@@ -2245,12 +3086,23 @@
         tintFilter: c.tint !== "none" ? c.tint : null,
       });
 
-      // Overhead Name, State Icon (Alert / Panting / Flee / Recover / Poison Stacks), and F3 Debug Overlay
+      if (c.shieldHp > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+        ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(bodyProj.sx, bodyProj.sy - 45 * spriteScale, 36 * spriteScale, 50 * spriteScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Overhead Name, State Icon & Elemental Statuses
       const headY = bodyProj.sy - 115 * spriteScale;
       ctx.save();
       ctx.textAlign = "center";
 
-      // State badge icon above head (Step 5 requirement)
       let stateBadge = "";
       if (c.stunTimer > 0) stateBadge = "💫 CHOÁNG";
       else if (c.rootTimer > 0) stateBadge = "🕸️ TRÓI";
@@ -2260,44 +3112,44 @@
       else if (c.aiState === "recover") stateBadge = "💤 HỒI PHỤC";
       else if (c.aiState === "chase") stateBadge = "⚔️ TRUY ĐUỔI";
 
-      if (c.poisonStacks && c.poisonStacks.length > 0) {
-        stateBadge += ` ☣️×${c.poisonStacks.length}`;
-      }
+      if (c.isBoss && !c.isKin && c.hp <= c.maxHp * (B.FAUNA.bossEnrageThreshold || 0.55)) stateBadge += " 🔥 CUỒNG NỘ";
+      if (c.poisonStacks?.length > 0) stateBadge += ` ☣️×${c.poisonStacks.length}`;
+      if (c.burnStacks?.length > 0) stateBadge += ` 🔥×${c.burnStacks.length}`;
+      if (c.frostStacks?.length > 0) stateBadge += ` ❄️×${c.frostStacks.length}`;
+      if (c.shieldHp > 0) stateBadge += ` 🛡️`;
 
       if (stateBadge) {
         ctx.font = "bold 11px Segoe UI, sans-serif";
         ctx.fillStyle = c.aiState === "alert" || c.aiState === "chase" ? "#fda4af" : "#7dd3fc";
-        ctx.fillText(stateBadge, bodyProj.sx, headY - 22);
+        ctx.fillText(stateBadge.trim(), bodyProj.sx, headY - 22);
       }
 
       ctx.font = "bold 11px Segoe UI, sans-serif";
-      ctx.fillStyle = c.diet === "herbivore" ? "#86efac" : c.diet === "apex" ? "#fda4af" : "#fde047";
-      ctx.fillText(c.isBoss ? `👑 ${c.name}` : c.isKin ? `🪺 ${c.name}` : c.name, bodyProj.sx, headY - 9);
+      ctx.fillStyle = c.isElemental
+        ? "#fb923c"
+        : c.diet === "herbivore"
+        ? "#86efac"
+        : c.diet === "apex"
+        ? "#fda4af"
+        : "#fde047";
+      const prefix = c.isBoss ? "👑 " : c.isKin ? "🪺 " : c.isElemental ? "✦ " : "";
+      ctx.fillText(`${prefix}${c.name}`, bodyProj.sx, headY - 9);
 
-      const bw = 48;
-      const bh = 5;
+      const bw = c.isBoss ? 62 : 48;
+      const bh = c.isBoss ? 6 : 5;
       ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
       ctx.fillRect(bodyProj.sx - bw / 2, headY - 5, bw, bh);
-      ctx.fillStyle = c.poisonStacks?.length > 0 ? "#a3e635" : "#f43f5e";
+      ctx.fillStyle = c.burnStacks?.length > 0 ? "#fb923c" : c.poisonStacks?.length > 0 ? "#a3e635" : "#f43f5e";
       ctx.fillRect(bodyProj.sx - bw / 2, headY - 5, bw * Math.max(0, c.hp / c.maxHp), bh);
 
-      // Step 2: F3 Debug Layer (State, Patience, Chase Stamina)
       if (this.debugF3) {
         ctx.fillStyle = "rgba(2, 6, 23, 0.85)";
         ctx.fillRect(bodyProj.sx - 75, headY - 54, 150, 26);
         ctx.font = "10px monospace";
         ctx.fillStyle = "#38bdf8";
-        ctx.fillText(
-          `[${c.aiState}] Pat:${c.patience.toFixed(1)}s`,
-          bodyProj.sx,
-          headY - 42
-        );
+        ctx.fillText(`[${c.aiState}] Pat:${c.patience.toFixed(1)}s`, bodyProj.sx, headY - 42);
         ctx.fillStyle = "#fde047";
-        ctx.fillText(
-          `Stam:${Math.round(c.chaseStamina)}/${c.chaseStaminaMax}`,
-          bodyProj.sx,
-          headY - 31
-        );
+        ctx.fillText(`HP:${Math.round(c.hp)}/${c.maxHp} ATK:${c.atk}`, bodyProj.sx, headY - 31);
       }
       ctx.restore();
     }
@@ -2341,7 +3193,7 @@
       }
 
       this.animator.renderCreature(ctx, {
-        speciesId: 'proto',
+        speciesId: "proto",
         dir,
         animName: this.player.animName,
         frame: this.player.animFrame,
@@ -2353,17 +3205,33 @@
         tintFilter: this.player.hurtFlashTimer > 0 ? "brightness(1.7) sepia(0.8) hue-rotate(-50deg)" : null,
       });
 
-      // Player overhead status badges if poisoned/slowed/rooted/stunned
+      if (this.player.shieldHp > 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
+        ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(bodyProj.sx, bodyProj.sy - 46 * spriteScale, 38 * spriteScale, 52 * spriteScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Player overhead status badges
       const badges = [];
       if (this.player.poisonStacks.length > 0) badges.push(`☣️Độc×${this.player.poisonStacks.length}`);
-      if (this.player.slowTimer > 0) badges.push(`❄️Chậm ${this.player.slowPct}%`);
+      if (this.player.burnStacks.length > 0) badges.push(`🔥Bỏng×${this.player.burnStacks.length}`);
+      if (this.player.frostStacks.length > 0) badges.push(`❄️ Tê cóng×${this.player.frostStacks.length}`);
+      else if (this.player.slowTimer > 0) badges.push(`❄️Chậm ${this.player.slowPct}%`);
       if (this.player.rootTimer > 0) badges.push(`🕸️Trói`);
       if (this.player.stunTimer > 0) badges.push(`💫Choáng`);
+      if (this.player.shieldHp > 0) badges.push(`🛡️${Math.round(this.player.shieldHp)}`);
+      if (this.player.overchargeTimer > 0) badges.push(`⚡Quá tải`);
       if (badges.length > 0) {
         ctx.save();
         ctx.font = "bold 11px Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillStyle = "#fda4af";
+        ctx.fillStyle = this.player.overchargeTimer > 0 || this.player.shieldHp > 0 ? "#7dd3fc" : "#fda4af";
         ctx.fillText(badges.join(" "), bodyProj.sx, bodyProj.sy - 115 * spriteScale);
         ctx.restore();
       }
@@ -2397,8 +3265,15 @@
     drawNestSite(ctx, n, proj, ready) {
       const r = Math.max(10, proj.scale * 1.35);
       ctx.save();
-      ctx.fillStyle = ready ? "rgba(45, 212, 191, 0.38)" : "rgba(148, 163, 184, 0.22)";
-      ctx.strokeStyle = ready ? "#2dd4bf" : "#94a3b8";
+      const isElem = n.isElementalNest || ["magma_frog", "frost_golem", "storm_construct"].includes(n.speciesId);
+      ctx.fillStyle = n.isHome
+        ? ready
+          ? "rgba(45, 212, 191, 0.38)"
+          : "rgba(56, 189, 248, 0.24)"
+        : isElem
+        ? "rgba(249, 115, 22, 0.34)"
+        : "rgba(148, 163, 184, 0.22)";
+      ctx.strokeStyle = n.isHome ? (ready ? "#2dd4bf" : "#38bdf8") : isElem ? "#fb923c" : "#94a3b8";
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.ellipse(proj.sx, proj.sy, r * 1.45, r * 0.68, 0, 0, Math.PI * 2);
@@ -2408,8 +3283,15 @@
       if (proj.zCam < 70) {
         ctx.font = "bold 11px Segoe UI, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillStyle = ready ? "#5eead4" : "#cbd5e1";
-        ctx.fillText(n.isHome ? (ready ? '🪺 Tổ dòng lai (sẵn sàng)' : '🪺 Nhà dòng lai của bạn') : `🪺 Tổ ${n.owner || 'loài khác'} (có thủ lĩnh)`, proj.sx, proj.sy - r * 0.9);
+        ctx.fillStyle = n.isHome ? (ready ? "#5eead4" : "#bae6fd") : isElem ? "#fdba74" : "#cbd5e1";
+        const label = n.isHome
+          ? ready
+            ? "🪺 Tổ dòng lai (sẵn sàng Sinh Sản)"
+            : "🪺 Nhà dòng lai của bạn"
+          : isElem
+          ? `🌋 Tổ Nguyên Tố: ${n.owner || "Cổ đại"} (Thủ lĩnh)`
+          : `🪺 Tổ ${n.owner || "loài khác"} (Thủ lĩnh)`;
+        ctx.fillText(label, proj.sx, proj.sy - r * 0.9);
       }
       ctx.restore();
     }
@@ -2723,19 +3605,21 @@
     // =========================================================================
 
     renderMissionPanel() {
-      const panel = document.getElementById('missionPanel');
+      const panel = document.getElementById("missionPanel");
       if (!panel || !this.missions) return;
       const now = Date.now();
       const till = Math.max(0, Math.ceil((this.missions.nextRefreshAt - now) / 1000));
       panel.replaceChildren();
-      const title = document.createElement('strong');
-      title.textContent = `Nhiệm vụ gen • đổi sau ${Math.floor(till / 60)}:${String(till % 60).padStart(2, '0')}`;
+      const title = document.createElement("strong");
+      title.textContent = `Nhiệm vụ Mẫu Phôi • đổi sau ${Math.floor(till / 60)}:${String(till % 60).padStart(2, "0")}`;
       panel.appendChild(title);
       for (const q of this.missions.board) {
-        const line = document.createElement('div');
-        line.className = 'mission-line' + (q.done ? ' done' : '');
+        const line = document.createElement("div");
+        line.className = "mission-line" + (q.done ? " done" : "");
         const seconds = Math.max(0, Math.ceil((q.expiresAt - now) / 1000));
-        line.textContent = `${q.rarity.toUpperCase()} • ${q.name} ${q.done ? '✓' : `${q.progress}/${q.targetCount}`} • ${Math.ceil(seconds / 60)} phút • +${q.gp} gen`;
+        const part = window.HYBRID_PARTS?.[q.part];
+        const partTag = part ? ` • Phôi: ${part.icon} ${part.name}` : "";
+        line.textContent = `${q.rarity.toUpperCase()} • ${q.name} ${q.done ? "✓ (Chờ Sinh Sản)" : `${q.progress}/${q.targetCount}`} • ${Math.ceil(seconds / 60)}p • +${q.gp} gen${partTag}`;
         panel.appendChild(line);
       }
     }
@@ -2744,9 +3628,10 @@
       document.getElementById("btnFlight").textContent = this.player.isFlying ? "Hạ cánh [F]" : "Bay [F] (cần gen cánh)";
       const b = this.world.getBiomeData(this.player.x, this.player.z).dominant;
       const w = this.world.getCurrentWeather();
-      const sp = this.evo.getCurrentSpecies();
+      const power = this.evo.getPowerAssessment();
 
-      document.getElementById("hudHpText").textContent = `${Math.max(0, Math.round(this.player.hp))}/${this.player.maxHp}`;
+      const shieldTag = this.player.shieldHp > 0 ? ` (+${Math.round(this.player.shieldHp)}🛡️)` : "";
+      document.getElementById("hudHpText").textContent = `${Math.max(0, Math.round(this.player.hp))}/${this.player.maxHp}${shieldTag}`;
       document.getElementById("hudHpFill").style.width = `${Math.max(0, Math.min(100, (this.player.hp / this.player.maxHp) * 100))}%`;
 
       document.getElementById("hudHungerText").textContent = `${Math.round(this.player.hunger)}%`;
@@ -2757,6 +3642,41 @@
 
       document.getElementById("hudBiomeLine").textContent = `Vùng: ${b.name}`;
       document.getElementById("hudWeatherLine").textContent = `${w.name}`;
+
+      const threatEl = document.getElementById("hudThreatLine");
+      if (threatEl) {
+        threatEl.textContent = `Bậc Nguy Hiểm ${power.threatTier} (Power ${power.powerScore}) • Quái ×${power.hpMult.toFixed(2)} HP / ×${power.atkMult.toFixed(2)} ATK • Sinh vật ${this.creatures.length}/${B.FAUNA.populationCap}`;
+      }
+
+      // Top-center Boss HUD Banner for nearby Bosses
+      const bossBanner = document.getElementById("bossHudBanner");
+      if (bossBanner) {
+        let nearestBoss = null;
+        let bestDist = 32;
+        for (const c of this.creatures) {
+          if (!c || c.hp <= 0 || !c.isBoss || c.isKin) continue;
+          const d = Math.hypot(c.x - this.player.x, c.z - this.player.z);
+          const detectCap = c.aiState === "chase" || c.provokedByPlayer ? 40 : 30;
+          if (d <= detectCap && d < bestDist) {
+            bestDist = d;
+            nearestBoss = c;
+          }
+        }
+        if (nearestBoss) {
+          bossBanner.style.display = "block";
+          const enraged = nearestBoss.hp <= nearestBoss.maxHp * (B.FAUNA.bossEnrageThreshold || 0.55);
+          document.getElementById("bossHudName").textContent = `👑 ${nearestBoss.name}${enraged ? " • 🔥 CUỒNG NỘ" : ""}`;
+          const bShield = nearestBoss.shieldHp > 0 ? ` (+${Math.round(nearestBoss.shieldHp)}🛡️)` : "";
+          document.getElementById("bossHudHpText").textContent = `${Math.max(0, Math.round(nearestBoss.hp))}/${nearestBoss.maxHp} HP${bShield}`;
+          document.getElementById("bossHudFill").style.width = `${Math.max(0, Math.min(100, (nearestBoss.hp / nearestBoss.maxHp) * 100))}%`;
+          const shFill = document.getElementById("bossHudShieldFill");
+          if (shFill) {
+            shFill.style.width = `${Math.max(0, Math.min(100, ((nearestBoss.shieldHp || 0) / nearestBoss.maxHp) * 100))}%`;
+          }
+        } else {
+          bossBanner.style.display = "none";
+        }
+      }
 
       // Action slot cooldown overlays
       const basicOverlay = document.getElementById("cdSlotBasic");
@@ -2779,12 +3699,12 @@
         }
       }
 
-      // Reproduction button status (clearly displays which conditions are missing!)
+      // Reproduction button status
       const rep = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
       const btnRep = document.getElementById("btnReproduce");
       btnRep.disabled = !rep.canReproduce;
       btnRep.textContent = rep.canReproduce
-        ? "🪺 Sinh sản tại tổ nhà (sẵn sàng)"
+        ? "🪺 Sinh sản & Cấy Bộ Phận (sẵn sàng)"
         : `🪺 Sinh Sản (${rep.missingText})`;
     }
 
@@ -2792,6 +3712,9 @@
       const m = this.evo.getGrowthMetrics();
       const passives = this.evo.getPassiveBonuses();
       const sp = this.evo.getCurrentSpecies();
+      const power = this.evo.getPowerAssessment();
+      const parts = window.HYBRID_PARTS || {};
+      const waitingBlueprints = this.evo.unlockedParts.filter((id) => parts[id] && this.evo.equippedParts[parts[id].group] !== id).length;
 
       document.getElementById("hudGenBadge").textContent = `Thế hệ #${this.evo.generation} • ${sp.icon} ${sp.name} • Sinh sản ${this.evo.reproductionCount}`;
       document.getElementById("hudStageBadge").textContent = `Cấp ${m.stage} (${m.bodyScale}x)`;
@@ -2801,12 +3724,12 @@
         regEl.style.display = "inline-block";
         regEl.style.background = "rgba(244, 63, 94, 0.22)";
         regEl.style.color = "#fda4af";
-        regEl.textContent = `Chết: -20% EP (-${this.evo.lastRegressionLostEP} EP) & mất mẫu chưa giải mã | Giữ Đột Biến`;
+        regEl.textContent = `Chết: -20% EP (-${this.evo.lastRegressionLostEP} EP) & mất mẫu chưa giải mã | Giữ Đột Biến & Bộ Phận Đã Cấy`;
       } else if (this.evo.lastTransitionType === "reproduce") {
         regEl.style.display = "inline-block";
         regEl.style.background = "rgba(16, 185, 129, 0.22)";
         regEl.style.color = "#6ee7b7";
-        regEl.textContent = `Sinh sản: EP về 0; +${m.reproductionBonusPct}% HP/ATK; giữ gen và bộ phận`;
+        regEl.textContent = `Sinh sản: EP về 0; +${m.reproductionBonusPct}% HP/ATK; đã cấy bộ phận sang đời con`;
       } else {
         regEl.style.display = "none";
       }
@@ -2814,8 +3737,8 @@
       document.getElementById("hudEvoText").textContent = `Đời này: ${this.evo.currentLifeEP}/200 EP (Tổng: ${m.totalEP} EP)`;
       document.getElementById("hudEvoFill").style.width = `${Math.min(100, (this.evo.currentLifeEP / 200) * 100)}%`;
 
-      document.getElementById("hudGeneText").textContent = `Điểm gen: ${this.evo.genePoints} • Bộ phận: ${this.evo.unlockedParts.length}`;
-      document.getElementById("hudGeneFill").style.width = `${Math.min(100, (this.evo.genePoints / 12) * 100)}%`;
+      document.getElementById("hudGeneText").textContent = `Điểm gen: ${this.evo.genePoints} • Đã cấy: ${power.equippedCount}/4 • Phôi chờ: ${waitingBlueprints}`;
+      document.getElementById("hudGeneFill").style.width = `${Math.min(100, (this.evo.genePoints / 16) * 100)}%`;
 
       document.getElementById("hudSeedLine").textContent = `Seed: ${this.evo.currentSeed}`;
 
@@ -2826,7 +3749,7 @@
         const span = document.createElement("span");
         span.style.fontSize = "10px";
         span.style.color = "#94a3b8";
-        span.textContent = "Chưa nâng gen. Săn loài khác, hoàn thành nhiệm vụ rồi mở nhánh trong Hồ sơ.";
+        span.textContent = "Chưa nâng gen. Cấy bộ phận khi Sinh Sản rồi nâng nhánh gen tương ứng trong Hồ sơ [C].";
         pStrip.appendChild(span);
       } else {
         for (const p of passives.activePassives) {
@@ -2861,8 +3784,8 @@
         } else {
           btn.classList.add("slot-empty");
           iconEl.textContent = "🔒";
-          nameEl.textContent = `Chưa tiến hoá`;
-          btn.title = "Săn loài khác, hoàn thành nhiệm vụ và gắn kỹ năng tại Hồ sơ.";
+          nameEl.textContent = `Chưa gắn chiêu`;
+          btn.title = "Hoàn thành nhiệm vụ để lấy Mẫu Phôi -> Chọn cấy khi Sinh Sản -> Gán kỹ năng tại Hồ sơ [C].";
         }
       }
 
@@ -2941,12 +3864,13 @@
       if (!box) return;
       const sp = this.evo.getCurrentSpecies();
       const m = this.evo.getGrowthMetrics();
+      const power = this.evo.getPowerAssessment();
       const passives = this.evo.getPassiveBonuses();
       box.innerHTML = `
         <div style="background:rgba(7,17,24,0.75); border:1px solid rgba(45,212,191,0.3); border-radius:10px; padding:10px;">
           <div><strong>Thế hệ:</strong> #${this.evo.generation} • <strong>Loài:</strong> ${sp.icon} ${sp.name}</div>
-          <div><strong>Seed hiện tại:</strong> <code>${this.evo.currentSeed}</code></div>
-          <div><strong>Tiến trình Tiến Hoá:</strong> ${this.evo.currentLifeEP}/200 EP đời này (Tổng: ${m.totalEP} EP)</div>
+          <div><strong>Bậc Nguy Hiểm:</strong> Tier ${power.threatTier} (Power ${power.powerScore}) • <strong>Bộ phận đã cấy:</strong> ${power.equippedCount}/4</div>
+          <div><strong>Seed hiện tại:</strong> <code>${this.evo.currentSeed}</code> • <strong>EP:</strong> ${this.evo.currentLifeEP}/200</div>
           <div><strong>Đột biến di truyền đang mang:</strong> ${
             passives.activePassives.length
               ? passives.activePassives.map((p) => `${p.icon} ${p.name}`).join(", ")
@@ -2964,8 +3888,8 @@
 
     toggleFlight() {
       const p = this.player;
-      if (!this.evo.equippedSkills.includes('hybrid_flight') || !this.evo.equippedParts.Wings) {
-        this.pushToast('Cần trang bị cánh và gắn kỹ năng Bay vào một trong ba ô.');
+      if (!this.evo.equippedSkills.includes("hybrid_flight") || !this.evo.equippedParts.Wings) {
+        this.pushToast("Cần cấy Cánh khi Sinh Sản và gắn kỹ năng Bay vào 1 trong 3 ô chủ động!");
         return;
       }
       if (this.openMenu || p.isDead || p.stunTimer > 0) return;
@@ -2978,83 +3902,182 @@
       const m = this.evo.getGrowthMetrics();
       const passives = this.evo.getPassiveBonuses();
       const sp = this.evo.getCurrentSpecies();
+      const power = this.evo.getPowerAssessment();
       const rep = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
+      const parts = window.HYBRID_PARTS || {};
+      const groupLabels = window.HYBRID_GROUP_LABELS || { Head: "Đầu", Body: "Thân", Wings: "Cánh", Tail: "Đuôi / Lõi" };
 
-      if (this.activeModalTab === 'overview') {
+      if (this.activeModalTab === "overview") {
         const skillOptions = this.evo.getAvailableSkillIds();
+        const headId = this.evo.equippedParts.Head;
+        const allowedBasicEffects = [{ val: "none", label: "Vuốt Nguyên Thuỷ" }];
+        if (headId === "scorpion_head") allowedBasicEffects.push({ val: "poison", label: "☣️ Vuốt Độc Bọ Cạp (+Độc)" });
+        if (headId === "beetle_horn") allowedBasicEffects.push({ val: "horn_knock", label: "🪲 Húc Sừng Tê Giác (+Đẩy lùi)" });
+        if (headId === "magma_frog_head") allowedBasicEffects.push({ val: "burn", label: "🔥 Hàm Nham Thạch (+Thiêu đốt)" });
+        if (headId === "frost_golem_head") allowedBasicEffects.push({ val: "frost", label: "❄️ Vuốt Hàn Băng (+Tê cóng)" });
+
+        if (!allowedBasicEffects.some((opt) => opt.val === this.evo.basicEffect)) {
+          this.evo.basicEffect = "none";
+        }
+
+        const elemNames = {
+          magma_frog: "🌋 Ếch Lửa Dung Nham",
+          frost_golem: "❄️ Cự Thạch Băng Giá",
+          storm_construct: "⚡ Tinh Linh Bão Điện",
+        };
+        const awakenedText = power.unlockedElementals.length
+          ? power.unlockedElementals.map((k) => elemNames[k] || k).join(" • ")
+          : "Chưa thức tỉnh (Đạt Bậc Nguy Hiểm 2/3/4 để xuất hiện Ếch Lửa, Cự Thạch Băng, Tinh Linh Bão Điện)";
+
+        const bodySlotsHtml = ["Head", "Body", "Wings", "Tail"]
+          .map((slot) => {
+            const pid = this.evo.equippedParts[slot];
+            const pObj = pid ? parts[pid] : null;
+            return `<div class="stat-item"><span>${groupLabels[slot]}:</span><span class="stat-val">${
+              pObj ? `${pObj.icon} ${pObj.name}` : "Nguyên thuỷ"
+            }</span></div>`;
+          })
+          .join("");
+
         body.innerHTML = `<div class="grid-2col">
-          <div class="info-box"><h4>Cá thể lai đời ${this.evo.generation}</h4>
+          <div class="info-box"><h4>Cá thể lai đời #${this.evo.generation} • Bậc Nguy Hiểm ${power.threatTier}</h4>
             <div class="stat-grid">
               <div class="stat-item"><span>EP đời này:</span><span class="stat-val">${this.evo.currentLifeEP}/${B.REPRODUCTION.minLifeEP}</span></div>
-              <div class="stat-item"><span>HP / ATK:</span><span class="stat-val">${m.maxHp} / ${m.baseAtk}</span></div>
+              <div class="stat-item"><span>HP / ATK / Tốc:</span><span class="stat-val">${m.maxHp} / ${m.baseAtk} / ${m.baseSpeed}</span></div>
               <div class="stat-item"><span>Kích thước:</span><span class="stat-val">${m.bodyScale}x</span></div>
+              <div class="stat-item"><span>Điểm Sức Mạnh:</span><span class="stat-val">${power.powerScore} (Quái ×${power.hpMult.toFixed(2)} HP)</span></div>
               <div class="stat-item"><span>Đã sinh sản:</span><span class="stat-val">${this.evo.reproductionCount} lần (+${m.reproductionBonusPct}% HP/ATK)</span></div>
-              <div class="stat-item"><span>Điểm gen:</span><span class="stat-val">${this.evo.genePoints}</span></div>
-              <div class="stat-item"><span>Tổ nhà:</span><span class="stat-val">${rep.nestOk ? 'Đã ở gần' : 'Cách ' + rep.minNestDist.toFixed(0) + 'm'}</span></div>
+              <div class="stat-item"><span>Tổ nhà:</span><span class="stat-val">${rep.nestOk ? "Đã ở gần" : "Cách " + rep.minNestDist.toFixed(0) + "m"}</span></div>
+              ${bodySlotsHtml}
             </div>
-            <p>${this.evo.lastTransitionReason}</p>
-            <h4>Kỹ năng bị động tự hoạt động</h4>
-            <p>${passives.activePassives.map(p => p.icon + ' ' + p.name).join(' • ') || 'Chưa nâng nhánh gen nào'}</p>
+            <p style="font-size:11.5px; color:#fdba74; margin-top:8px;"><strong>Loài Phi Sinh Vật đã thức tỉnh:</strong> ${awakenedText}</p>
+            <h4 style="margin-top:10px;">Kỹ năng bị động đang kích hoạt</h4>
+            <p style="font-size:12px;">${passives.activePassives.map((p) => p.icon + " " + p.name).join(" • ") || "Chưa nâng nhánh gen nào"}</p>
           </div>
-          <div class="info-box"><h4>4 ô hành động: 1 đánh thường + 3 kỹ năng chủ động</h4>
-            <label>Hiệu ứng đánh thường
+          <div class="info-box"><h4>4 Ô Hành Động: 1 Đánh Thường + 3 Kỹ Năng Chủ Động</h4>
+            <p style="font-size:11.5px; color:#94a3b8; margin-bottom:8px;">
+              Chỉ kỹ năng từ <strong>bộ phận đã được cấy trong lúc Sinh Sản</strong> mới xuất hiện dưới đây. Nhiệm vụ hoàn thành chỉ cho Mẫu Phôi chờ cấy!
+            </p>
+            <label>Hiệu ứng Đánh Thường [1 / Chuột trái]
               <select id="selectBasicEffect" class="hybrid-select">
-                <option value="none">Vuốt thường</option>
-                ${this.evo.unlockedParts.includes('scorpion_head') ? '<option value="poison">Vuốt gây độc</option>' : ''}
+                ${allowedBasicEffects.map((o) => `<option value="${o.val}">${o.label}</option>`).join("")}
               </select>
             </label>
-            ${[0,1,2].map(i => `<label>Ô chủ động ${i+2}
+            ${[0, 1, 2]
+              .map(
+                (i) => `<label>Ô chủ động [${i + 2}]
               <select class="hybrid-select" data-active-slot="${i}">
-                <option value="">Để trống</option>
-                ${skillOptions.map(id => `<option value="${id}" ${this.evo.equippedSkills[i] === id ? 'selected' : ''}>${B.SKILLS[id].icon} ${B.SKILLS[id].name}</option>`).join('')}
-              </select></label>`).join('')}
-            <p>Muốn lưu thành loài mới khi sinh sản, gắn ít nhất 2 kỹ năng chủ động.</p>
+                <option value="">-- Để trống --</option>
+                ${skillOptions
+                  .map(
+                    (id) =>
+                      `<option value="${id}" ${this.evo.equippedSkills[i] === id ? "selected" : ""}>${B.SKILLS[id]?.icon || "✨"} ${
+                        B.SKILLS[id]?.name || id
+                      }</option>`
+                  )
+                  .join("")}
+              </select></label>`
+              )
+              .join("")}
+            <p style="font-size:11.5px; color:#5eead4; margin-top:8px;">Muốn lưu thành Giống Lai Boss mới khi sinh sản, hãy gắn ít nhất 2 kỹ năng chủ động.</p>
           </div>
         </div>`;
-        const basicSelect = body.querySelector('#selectBasicEffect');
+
+        const basicSelect = body.querySelector("#selectBasicEffect");
         basicSelect.value = this.evo.basicEffect;
-        basicSelect.addEventListener('change', () => { this.evo.basicEffect = basicSelect.value; this.evo.saveToStorage(); this.updateAllUI(); });
-        body.querySelectorAll('[data-active-slot]').forEach(sel => sel.addEventListener('change', () => {
-          this.evo.equipSkill(Number(sel.dataset.activeSlot), sel.value || null);
-          this.updateAllUI(); this.renderModalContent();
-        }));
-      } else if (this.activeModalTab === 'genes') {
-        const parts = window.HYBRID_PARTS;
+        basicSelect.addEventListener("change", () => {
+          this.evo.basicEffect = basicSelect.value;
+          this.evo.saveToStorage();
+          this.updateAllUI();
+        });
+        body.querySelectorAll("[data-active-slot]").forEach((sel) =>
+          sel.addEventListener("change", () => {
+            this.evo.equipSkill(Number(sel.dataset.activeSlot), sel.value || null);
+            this.scaleEnemyStats();
+            this.updateAllUI();
+            this.renderModalContent();
+          })
+        );
+      } else if (this.activeModalTab === "genes") {
         body.innerHTML = `<div class="grid-2col">
-          <div class="info-box"><h4>Săn loài khác để mở bộ phận</h4>
-            <p>Mỗi bộ phận được mở bằng nhiệm vụ săn. Gắn bộ phận để thay hình dạng; kỹ năng từ bộ phận có thể gán vào ba ô.</p>
-            ${Object.entries(parts).map(([id, part]) => `<div class="hybrid-row">
-              <strong>${part.icon} ${part.name}</strong><span>Nguồn: ${part.source}</span>
-              <span>${part.skills.map(sk => B.SKILLS[sk]?.name || sk).join(', ')}</span>
-              ${this.evo.unlockedParts.includes(id) ? `<button class="ui-btn" data-equip-part="${id}" ${this.evo.equippedParts[part.group] === id ? 'disabled' : ''}>${this.evo.equippedParts[part.group] === id ? 'Đang gắn' : 'Gắn bộ phận'}</button>` : '<span>Chưa mở: hoàn thành nhiệm vụ tương ứng</span>'}
-            </div>`).join('')}
+          <div class="info-box"><h4>Kho Mẫu Phôi & Bộ Phận Cấy Ghép (15 Bộ Phận)</h4>
+            <p style="font-size:11.5px; color:#cbd5e1;">Hoàn thành nhiệm vụ chỉ mở <strong>Mẫu Phôi</strong>. Về Tổ Nhà chọn <strong>Sinh Sản</strong> để cấy 1 mẫu lên đời con và mở khóa kỹ năng của nó.</p>
+            ${Object.entries(parts)
+              .map(([id, part]) => {
+                const isGraftedNow = this.evo.equippedParts[part.group] === id;
+                const hasBlueprint = this.evo.unlockedParts.includes(id);
+                const badgeCls = isGraftedNow ? "badge-grafted" : hasBlueprint ? "badge-blueprint" : "badge-locked";
+                const badgeTxt = isGraftedNow
+                  ? "Đã cấy trên cơ thể"
+                  : hasBlueprint
+                  ? "Mẫu phôi • Chờ Sinh Sản"
+                  : part.minThreatTier > 1
+                  ? `Chưa có mẫu (Bậc ≥ ${part.minThreatTier})`
+                  : "Chưa thu mẫu";
+                const sb = part.statBonus || {};
+                const statStr = [sb.hp ? `+${sb.hp} HP` : "", sb.atk ? `+${sb.atk} ATK` : "", sb.speed ? `+${sb.speed} Tốc` : ""]
+                  .filter(Boolean)
+                  .join(", ");
+                return `<div class="hybrid-row">
+                  <div>
+                    <strong>${part.icon} ${part.name}</strong> <small style="color:#94a3b8;">[${groupLabels[part.group] || part.group}]</small><br/>
+                    <span style="font-size:11px; color:#cbd5e1;">Nguồn: ${part.source}${statStr ? ` • ${statStr}` : ""}</span><br/>
+                    <span style="font-size:11px; color:#5eead4;">Kỹ năng: ${part.skills.map((sk) => B.SKILLS[sk]?.name || sk).join(", ")}</span>
+                  </div>
+                  <span class="badge-status ${badgeCls}">${badgeTxt}</span>
+                </div>`;
+              })
+              .join("")}
           </div>
-          <div class="info-box"><h4>Nâng nhánh gen bằng điểm gen</h4>
-            <p>Điểm gen và nhánh đã nâng được giữ sau khi chết hoặc sinh sản.</p>
-            ${Object.entries(window.MUTATION_CATALOG).map(([id, gene]) => {
-              const level = this.evo.getMutationLevel(id), cost = 2 + level * 2;
-              return `<div class="hybrid-row"><strong>${gene.icon} ${gene.name}: ${level}/${gene.maxLevel}</strong>
-                <span>${gene.desc(Math.min(gene.maxLevel, level + 1))}</span>
-                <button class="ui-btn btn-gene" data-upgrade-gene="${id}" ${level >= gene.maxLevel ? 'disabled' : ''}>Nâng cấp (${cost} điểm gen)</button></div>`;
-            }).join('')}
-            <h4>Giống lai đã tạo (${this.evo.savedSpecies.length}/3)</h4>
-            <p>${this.evo.savedSpecies.map(s => s.name + ' (' + s.skills.length + ' skill)').join(' • ') || 'Chưa có. Cần 2 kỹ năng chủ động trước khi sinh sản.'}</p>
+          <div class="info-box"><h4>12 Nhánh Đột Biến Gen Bị Động (Điểm gen: ${this.evo.genePoints})</h4>
+            <p style="font-size:11.5px; color:#cbd5e1;">Chỉ nâng được nhánh gen sau khi bạn đã từng <strong>cấy ít nhất 1 bộ phận thuộc họ gen đó khi Sinh Sản</strong>.</p>
+            ${Object.entries(window.MUTATION_CATALOG)
+              .map(([id, gene]) => {
+                const level = this.evo.getMutationLevel(id);
+                const cost = 2 + level * 2;
+                const graftedOk = this.evo.hasGraftedGeneSource(gene.sourceGene);
+                const canBuy = graftedOk && level < gene.maxLevel && this.evo.genePoints >= cost;
+                const srcName = window.GENE_SOURCES?.[gene.sourceGene]?.name || gene.sourceGene;
+                return `<div class="hybrid-row">
+                  <div>
+                    <strong>${gene.icon} ${gene.name}: ${level}/${gene.maxLevel}</strong><br/>
+                    <span style="font-size:11px; color:#cbd5e1;">${gene.desc(Math.min(gene.maxLevel, level + 1))}</span><br/>
+                    <span style="font-size:10.5px; color:${graftedOk ? "#6ee7b7" : "#fda4af"};">${
+                      graftedOk ? `✓ Đã cấy họ ${srcName}` : `🔒 Cần cấy bộ phận họ [${srcName}] khi Sinh Sản`
+                    }</span>
+                  </div>
+                  <button class="ui-btn btn-gene" data-upgrade-gene="${id}" ${!canBuy ? "disabled" : ""}>${
+                    level >= gene.maxLevel ? "Tối đa" : `Nâng (${cost} ĐG)`
+                  }</button>
+                </div>`;
+              })
+              .join("")}
+            <h4 style="margin-top:12px;">Giống Lai Thủ Lĩnh Đã Lưu (${this.evo.savedSpecies.length}/3)</h4>
+            <p style="font-size:11.5px;">${
+              this.evo.savedSpecies.map((s) => `${s.name} (${s.skills.length} chiêu)`).join(" • ") ||
+              "Chưa có. Cần gắn ≥ 2 kỹ năng chủ động trước khi Sinh Sản."
+            }</p>
           </div>
         </div>`;
-        body.querySelectorAll('[data-equip-part]').forEach(btn => btn.addEventListener('click', () => {
-          if (this.evo.equipPart(btn.dataset.equipPart)) { this.updateAllUI(); this.renderModalContent(); }
-        }));
-        body.querySelectorAll('[data-upgrade-gene]').forEach(btn => btn.addEventListener('click', () => {
-          if (!this.evo.upgradeGene(btn.dataset.upgradeGene)) this.pushToast('Cần mở bộ phận nguồn và đủ điểm gen; hoặc đã đạt cấp tối đa.');
-          else { this.syncPlayerStatsWithGrowth(); this.updateAllUI(); this.renderModalContent(); }
-        }));
+        body.querySelectorAll("[data-upgrade-gene]").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            if (!this.evo.upgradeGene(btn.dataset.upgradeGene)) {
+              this.pushToast("Cần cấy bộ phận nguồn khi Sinh Sản và đủ Điểm Gen!", "#f59e0b");
+            } else {
+              this.syncPlayerStatsWithGrowth();
+              this.scaleEnemyStats();
+              this.updateAllUI();
+              this.renderModalContent();
+            }
+          })
+        );
       } else if (this.activeModalTab === "studio") {
         body.innerHTML = `
           <div class="grid-2col">
             <div class="info-box">
-              <h4>Xuất / Nhập JSON Nhân Vật (Chuẩn Bone Animator Studio v20/v23)</h4>
+              <h4>Xuất / Nhập JSON Nhân Vật (Chuẩn Bone Animator Studio v23)</h4>
               <p style="font-size:12px; color:#cbd5e1; line-height:1.5;">
-                Mỗi loài (<code>proto</code>, <code>venom</code>, <code>armor</code>) có gói bộ xương và animation riêng nạp từ <code>window.SPECIES_PACKAGES[id]</code> kèm điểm bắn <code>muzzle</code> trong <code>species_&lt;id&gt;_meta.json</code>.
+                Gói JSON tuân thủ nghiêm ngặt schema <code>BoneAnimatorStudioWeb</code> v2 (đầy đủ 4 hướng <code>down/up/left/right</code>, <code>ZWorld 126..174</code>, 5 nhóm <code>GroupBlocks</code> loại trừ nhau <code>Head/Body/Wings/Tail/Weapon</code>, và đầy đủ khóa xương <code>{x, y, a, l, ease}</code>) mở trực tiếp được trên <code>Bone_Animator_Studio.html</code>.
               </p>
               <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
                 <button class="ui-btn btn-reproduce" id="btnExportStudioJson">⬇️ Tải JSON Loài Hiện Tại (${sp.name})</button>
@@ -3073,8 +4096,8 @@
                 <button class="ui-btn" id="btnApplyCustomSeed">Đổi Seed</button>
               </div>
               <div style="font-size:11.5px; color:#cbd5e1; line-height:1.5;">
-                • Nhấn phím <strong>F3</strong> để bật/tắt lớp Debug AI (hiển thị State, Kiên nhẫn, Thể lực đuổi trên đầu quái).<br/>
-                • Trang kiểm thử hình học vùng đánh: <code>tests/combat_shapes.html</code>.
+                • Nhấn phím <strong>F3</strong> để bật/tắt lớp Debug AI (hiển thị State, Kiên nhẫn, HP/ATK thực tế trên đầu quái).<br/>
+                • Quần thể sinh vật được kiểm soát chặt: tối đa <strong>${B.FAUNA.populationCap}</strong> cá thể, quái tuần tra bị khóa dây xích lãnh thổ quanh tổ.
               </div>
             </div>
           </div>
@@ -3089,7 +4112,7 @@
           a.download = `species_${this.evo.speciesId}_studio.json`;
           a.click();
           URL.revokeObjectURL(url);
-          this.pushToast(`Đã xuất file JSON của loài [${sp.name}]!`, "#2dd4bf");
+          this.pushToast(`Đã xuất file JSON chuẩn Studio v23 của [${sp.name}]!`, "#2dd4bf");
         });
 
         document.getElementById("inputImportStudioJson").addEventListener("change", (e) => {

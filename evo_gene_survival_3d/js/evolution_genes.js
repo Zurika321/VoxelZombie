@@ -1,13 +1,8 @@
 /**
- * Hệ Thống Loài, Đột Biến Di Truyền & Sinh Sản 2 Bước (js/evolution_genes.js)
- * - SPECIES_CATALOG: 3 loài chơi được (`proto` Nguyên Thuỷ, `venom` Bọ Cạp Độc, `armor` Giáp Thú Sừng)
- *   + các loài để bản sau (`skywing`, `biolum_worm` có `enabled: false`).
- * - MUTATION_CATALOG: 4 đột biến bị động mang theo được mọi loài (`portable: true`)
- *   + 2 đột biến riêng của `venom` (`potent_venom`, `venom_chain`)
- *   + 2 đột biến riêng của `armor` (`thorn_hide`, `horn_crystal`).
- * - Tách rõ `samples[geneKey]` (mẫu gen thu trong đời hiện tại, mất khi chết, reset khi sinh sản)
- *   và `inheritedMutations` (đột biến đã giải mã và truyền qua sinh sản, giữ nguyên khi chết).
- * - Lưu `EVO_GENE_SURVIVAL_3D_SAVE_V2`; nếu phát hiện bản lưu V1 cũ thì bỏ qua và báo toast.
+ * Hệ Thống Nguồn Gen, Danh Mục Đột Biến Di Truyền & Quần Thể Sinh Vật / Phi Sinh Vật (js/evolution_genes.js)
+ * - Mở rộng 8 nguồn gen (Sinh học + Nguyên tố Phi sinh vật: Lửa Dung Nham, Băng Tinh, Lôi Quang).
+ * - 12 nhánh Đột Biến Bị Động tối đa Cấp 3.
+ * - 10 loài cư dân thế giới (7 loài sinh học + 3 loài phi sinh vật thức tỉnh theo Bậc Nguy Hiểm của Player).
  */
 (function () {
   const B = window.BALANCE_CONFIG;
@@ -18,49 +13,77 @@
       name: "Mẫu Gen Độc Tố",
       icon: "☣️",
       color: "#a3e635",
-      sourceText: "Thu từ Bọ Cạp Độc Đầm Lầy hoặc Bào Tử Tuyến Độc.",
+      enabled: true,
+      sourceText: "Thu từ Bọ Cạp Độc, Bào Trùng Đầm Lầy hoặc Bào Tử Tuyến Độc.",
     },
     gene_carapace: {
       id: "gene_carapace",
       name: "Mẫu Gen Giáp Sừng",
       icon: "🛡️",
       color: "#f59e0b",
-      sourceText: "Thu từ Giáp Thú Sừng Đá hoặc Nấm Vỏ Giáp.",
+      enabled: true,
+      sourceText: "Thu từ Giáp Thú Sừng Đá, Bọ Thạch Tinh hoặc Nấm Vỏ Giáp.",
     },
     gene_predator: {
       id: "gene_predator",
       name: "Mẫu Gen Nanh Sừng",
       icon: "⚔️",
       color: "#fb7185",
-      sourceText: "Thu từ sinh vật săn mồi hoặc Khoáng Thạch Sừng.",
+      enabled: true,
+      sourceText: "Thu từ Thú Sừng Săn Mồi hoặc Khoáng Thạch Sừng.",
     },
     gene_biolum: {
       id: "gene_biolum",
       name: "Mẫu Gen Quang Sinh",
       icon: "✨",
       color: "#34d399",
+      enabled: true,
       sourceText: "Thu từ Mầm Thảo Hiền Lành hoặc Quả Sinh Khí.",
     },
     gene_flight: {
       id: "gene_flight",
-      name: "Mẫu Gen Cánh Bay (Bản sau)",
+      name: "Mẫu Gen Cánh Vũ",
       icon: "🦋",
       color: "#38bdf8",
-      enabled: false,
-      sourceText: "Tính năng loài bay đang tạm khóa cho bản cập nhật sau.",
+      enabled: true,
+      sourceText: "Thu từ Chuồn Vũ Quang hoặc Tinh Thể Lông Vũ.",
+    },
+    gene_magma: {
+      id: "gene_magma",
+      name: "Tinh Hạch Dung Nham",
+      icon: "🔥",
+      color: "#f97316",
+      enabled: true,
+      sourceText: "Thu từ Ếch Dung Nham (Phi sinh vật mở ở Bậc Nguy Hiểm ≥ 2).",
+    },
+    gene_frost: {
+      id: "gene_frost",
+      name: "Tinh Hạch Băng Vĩnh Cửu",
+      icon: "❄️",
+      color: "#7dd3fc",
+      enabled: true,
+      sourceText: "Thu từ Golem Băng Tinh (Phi sinh vật mở ở Bậc Nguy Hiểm ≥ 3).",
+    },
+    gene_storm: {
+      id: "gene_storm",
+      name: "Tinh Hạch Lôi Quang",
+      icon: "⚡",
+      color: "#fde047",
+      enabled: true,
+      sourceText: "Thu từ Thực Thể Lôi Quang (Phi sinh vật mở ở Bậc Nguy Hiểm ≥ 4).",
     },
   };
 
   const SPECIES_CATALOG = {
     proto: {
       id: "proto",
-      name: "Nguyên Thuỷ (Mầm Sinh)",
-      icon: "🌱",
+      name: "Dòng Lai Tiến Hoá",
+      icon: "🧬",
       tier: 1,
       enabled: true,
       sourceGene: null,
       unlockSamples: 0,
-      roleText: "Loài khởi đầu — cân bằng, chỉ có Đánh Thường, thu mẫu gen để tiến hoá khi sinh sản.",
+      roleText: "Dòng lai duy nhất của người chơi — làm nhiệm vụ thu Mẫu Phôi, chọn cấy bộ phận mới khi Sinh Sản tại Tổ Nhà.",
       baseStats: B.SPECIES_BASE.proto,
       basicSkillId: "proto_basic",
       activeSkillIds: [null, null, null],
@@ -68,7 +91,8 @@
         Head: "Đầu Mầm Sinh",
         Body: "Thân Mầm Sinh",
         Wings: "Không Cánh",
-        Weapon: "Vuốt Sơ Sinh",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
       },
     },
     venom: {
@@ -78,8 +102,8 @@
       tier: 2,
       enabled: true,
       sourceGene: "gene_poison",
-      unlockSamples: B.REPRODUCTION.speciesUnlockSamples, // 3 mẫu
-      roleText: "Sát thủ tầm xa & độc theo thời gian — Chích Đuôi tích độc, Phun Độc tạo vùng, Quét Đuôi đẩy lùi, Bẫy Bào Tử trói chân.",
+      unlockSamples: B.REPRODUCTION.speciesUnlockSamples,
+      roleText: "Nguồn cung cấp gen độc tố và bộ phận chích nọc.",
       baseStats: B.SPECIES_BASE.venom,
       basicSkillId: "venom_basic",
       activeSkillIds: ["venom_spit", "venom_sweep", "venom_trap"],
@@ -87,7 +111,8 @@
         Head: "Đầu Nanh Độc",
         Body: "Thân Độc Quang",
         Wings: "Không Cánh",
-        Weapon: "Đuôi Bọ Cạp Độc",
+        Tail: "Đuôi Nọc Bọ Cạp",
+        Weapon: "Không Vũ Khí",
       },
     },
     armor: {
@@ -97,8 +122,8 @@
       tier: 2,
       enabled: true,
       sourceGene: "gene_carapace",
-      unlockSamples: B.REPRODUCTION.speciesUnlockSamples, // 3 mẫu
-      roleText: "Đấu sĩ trâu bò, chặn & kiểm soát — Húc Nhẹ đẩy lùi, Húc Xuyên dash hất tung, Quăng Đá nổ tầm xa, Giậm Chân gây choáng.",
+      unlockSamples: B.REPRODUCTION.speciesUnlockSamples,
+      roleText: "Nguồn cung cấp giáp gai và sừng húc thiết giáp.",
       baseStats: B.SPECIES_BASE.armor,
       basicSkillId: "armor_basic",
       activeSkillIds: ["armor_dash", "armor_throw", "armor_stomp"],
@@ -106,66 +131,26 @@
         Head: "Đầu Sừng Thiết Giáp",
         Body: "Thân Giáp Gai",
         Wings: "Không Cánh",
-        Weapon: "Kiếm Sừng Tinh Thể",
-      },
-    },
-    // Giữ nguyên code liên quan loài bay & quang trùng nhưng đặt enabled: false theo yêu cầu
-    skywing: {
-      id: "skywing",
-      name: "Chuồn Vũ Quang (Bản sau)",
-      icon: "🦋",
-      tier: 2,
-      enabled: false,
-      sourceGene: "gene_flight",
-      unlockSamples: 3,
-      roleText: "Loài bay cơ động (Tạm tắt trong phiên bản này).",
-      baseStats: B.SPECIES_BASE.proto,
-      basicSkillId: "proto_basic",
-      activeSkillIds: [null, null, null],
-      fallbackVariants: {
-        Head: "Đầu Mầm Sinh",
-        Body: "Thân Mầm Sinh",
-        Wings: "Cánh Chuồn Quang Học",
-        Weapon: "Vuốt Sơ Sinh",
-      },
-    },
-    biolum_worm: {
-      id: "biolum_worm",
-      name: "Quang Trùng (Bản sau)",
-      icon: "✨",
-      tier: 2,
-      enabled: false,
-      sourceGene: "gene_biolum",
-      unlockSamples: 3,
-      roleText: "Loài phát quang xung điện (Tạm tắt trong phiên bản này).",
-      baseStats: B.SPECIES_BASE.proto,
-      basicSkillId: "proto_basic",
-      activeSkillIds: [null, null, null],
-      fallbackVariants: {
-        Head: "Đầu Mầm Sinh",
-        Body: "Thân Mầm Sinh",
-        Wings: "Không Cánh",
-        Weapon: "Vuốt Sơ Sinh",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
       },
     },
   };
 
   /**
-   * Danh mục Đột Biến Di Truyền (MUTATION_CATALOG) — Mỗi đột biến tối đa Cấp 3
-   * - 4 đột biến `portable: true` (mang theo được khi đổi loài, tối đa 3 đột biến)
-   * - 2 đột biến gắn riêng `species: "venom"`
-   * - 2 đột biến gắn riêng `species: "armor"`
+   * 12 Nhánh Đột Biến Di Truyền Bị Động (Tối đa Cấp 3 mỗi nhánh)
+   * Bắt buộc đã từng cấy ít nhất 1 bộ phận thuộc hệ gen nguồn qua Sinh Sản mới được nâng cấp!
    */
   const MUTATION_CATALOG = {
     resist_toxin: {
       id: "resist_toxin",
-      name: "Kháng Độc",
+      name: "Kháng Độc & Nhiệt",
       icon: "🧪",
       portable: true,
       species: null,
       sourceGene: "gene_poison",
       maxLevel: 3,
-      desc: (lv) => `+${lv * 10}% Kháng sát thương độc (quái & đầm lầy). [Mang theo mọi loài]`,
+      desc: (lv) => `+${lv * 12}% Kháng sát thương Độc, Lửa đốt và môi trường Đầm Lầy.`,
     },
     hard_shell: {
       id: "hard_shell",
@@ -175,17 +160,17 @@
       species: null,
       sourceGene: "gene_carapace",
       maxLevel: 3,
-      desc: (lv) => `Giảm ${lv * 12}% sát thương vật lý nhận vào và +${lv * 25} HP tối đa. [Mang theo mọi loài]`,
+      desc: (lv) => `Giảm ${lv * 11}% sát thương trực tiếp nhận vào và +${lv * 30} HP tối đa.`,
     },
     blood_drain: {
       id: "blood_drain",
-      name: "Hấp Huyết",
+      name: "Hấp Huyết Săn Mồi",
       icon: "🩸",
       portable: true,
       species: null,
       sourceGene: "gene_predator",
       maxLevel: 3,
-      desc: (lv) => `+${lv * 10}% Hút máu khi đánh trúng và +${lv * 6} ATK gốc. [Mang theo mọi loài]`,
+      desc: (lv) => `+${lv * 10}% Hút máu khi gây sát thương và +${lv * 6} ATK gốc.`,
     },
     fast_metabolism: {
       id: "fast_metabolism",
@@ -195,19 +180,17 @@
       species: null,
       sourceGene: "gene_biolum",
       maxLevel: 3,
-      desc: (lv) => `+${lv * 18}% Tốc độ hồi thể lực và giảm ${lv * 12}% tốc độ tiêu hao độ đói. [Mang theo mọi loài]`,
+      desc: (lv) => `+${lv * 18}% Tốc độ hồi thể lực và giảm ${lv * 12}% tốc độ đói.`,
     },
-
-    // Gắn riêng loài venom
     potent_venom: {
       id: "potent_venom",
-      name: "Độc Mạnh",
+      name: "Độc Tố Đậm Đặc",
       icon: "☣️",
       portable: false,
       species: "venom",
       sourceGene: "gene_poison",
       maxLevel: 3,
-      desc: (lv) => `[Riêng Bọ Cạp Độc] Tăng +${lv * 35}% sát thương độc và mở rộng bán kính vùng độc thêm +${lv * 15}%.`,
+      desc: (lv) => `Tăng +${lv * 35}% sát thương Độc và mở rộng bán kính vùng độc +${lv * 15}%.`,
     },
     venom_chain: {
       id: "venom_chain",
@@ -217,34 +200,73 @@
       species: "venom",
       sourceGene: "gene_poison",
       maxLevel: 3,
-      desc: (lv) => `[Riêng Bọ Cạp Độc] Khi mục tiêu chịu sát thương độc, nọc độc nhảy sang tối đa ${lv} mục tiêu khác trong 6m.`,
+      desc: (lv) => `Khi mục tiêu trúng độc nảy sát thương, nọc độc truyền sang tối đa ${lv} kẻ địch trong 6m.`,
     },
-
-    // Gắn riêng loài armor
     thorn_hide: {
       id: "thorn_hide",
-      name: "Da Gai",
+      name: "Da Gai Phản Chấn",
       icon: "🌵",
       portable: false,
       species: "armor",
       sourceGene: "gene_carapace",
       maxLevel: 3,
-      desc: (lv) => `[Riêng Giáp Thú Sừng] Phản lại ${lv * 8}% sát thương cận chiến nhận vào cho kẻ tấn công.`,
+      desc: (lv) => `Phản lại ${lv * 10}% sát thương cận chiến hoặc húc lướt nhận vào cho kẻ tấn công.`,
     },
     horn_crystal: {
       id: "horn_crystal",
-      name: "Sừng Tinh Thể",
+      name: "Xung Lực Sừng Thạch",
       icon: "💎",
       portable: false,
       species: "armor",
       sourceGene: "gene_predator",
       maxLevel: 3,
-      desc: (lv) => `[Riêng Giáp Thú Sừng] Kỹ năng [Húc Xuyên] tăng +${lv * 15}% sát thương và +${lv * 1}m cự ly lướt.`,
+      desc: (lv) => `Các kỹ năng Lướt / Nhảy tăng +${lv * 15}% sát thương và +${(lv * 1.2).toFixed(1)}m tầm xa.`,
+    },
+    cellular_regen: {
+      id: "cellular_regen",
+      name: "Tái Tạo Tế Bào",
+      icon: "🌿",
+      portable: true,
+      species: null,
+      sourceGene: "gene_biolum",
+      maxLevel: 3,
+      desc: (lv) => `Tự hồi ${(lv * 1.6).toFixed(1)}% HP tối đa mỗi giây khi không nhận sát thương trong 4s.`,
+    },
+    pyro_core: {
+      id: "pyro_core",
+      name: "Lõi Nhiệt Nham",
+      icon: "🔥",
+      portable: false,
+      species: "elemental",
+      sourceGene: "gene_magma",
+      maxLevel: 3,
+      desc: (lv) => `Tăng +${lv * 32}% sát thương Thiêu Đốt & Kỹ năng Lửa, mở rộng vùng lửa +${lv * 14}%.`,
+    },
+    cryo_ward: {
+      id: "cryo_ward",
+      name: "Giáp Tinh Thể Băng",
+      icon: "❄️",
+      portable: false,
+      species: "elemental",
+      sourceGene: "gene_frost",
+      maxLevel: 3,
+      desc: (lv) => `Tự kết tinh Lá Chắn bằng ${lv * 9}% HP tối đa sau 12s an toàn và tăng +${lv * 20}% sát thương kỹ năng Băng.`,
+    },
+    storm_synapse: {
+      id: "storm_synapse",
+      name: "Mạch Dẫn Lôi Quang",
+      icon: "🌩️",
+      portable: false,
+      species: "elemental",
+      sourceGene: "gene_storm",
+      maxLevel: 3,
+      desc: (lv) => `Giảm ${lv * 8}% thời gian hồi chiêu mọi kỹ năng và tăng +${lv * 6}% tốc độ di chuyển.`,
     },
   };
 
   /**
-   * Quái AI trên bản đồ (Tắt loài bay `skywing_hunter` bằng `enabled: false` theo quy tắc)
+   * 10 Loài Sinh Vật & Phi Sinh Vật trên Bản Đồ 3D
+   * - Các loài `isElemental: true` chỉ bắt đầu xuất hiện khi `ThreatTier >= minThreatTier`!
    */
   const AI_SPECIES_TEMPLATES = [
     {
@@ -254,114 +276,258 @@
       diet: "herbivore",
       biomePref: "lush_meadow",
       enabled: true,
+      isElemental: false,
+      minThreatTier: 1,
       baseScale: 0.84,
-      baseHp: 80,
+      baseHp: 82,
       baseAtk: 9,
       speed: 5.2,
-      epDrop: 45,
+      epDrop: 44,
       geneDrop: "gene_biolum",
       variants: {
         Head: "Đầu Mầm Sinh",
-        Body: "Thân Mầm Sinh",
+        Body: "Thân Mầm Quang Hợp",
         Wings: "Không Cánh",
-        Weapon: "Vuốt Sơ Sinh",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
       },
-      tint: "hue-rotate(15deg) saturate(1.15)",
+      tint: "none",
+    },
+    {
+      speciesId: "mire_spore",
+      rigSpeciesId: "proto",
+      name: "Bào Trùng Đầm Lầy",
+      diet: "herbivore",
+      biomePref: "toxic_marsh",
+      enabled: true,
+      isElemental: false,
+      minThreatTier: 1,
+      baseScale: 0.80,
+      baseHp: 85,
+      baseAtk: 10,
+      speed: 5.5,
+      epDrop: 40,
+      geneDrop: "gene_poison",
+      variants: {
+        Head: "Đầu Mầm Sinh",
+        Body: "Thân Độc Quang",
+        Wings: "Không Cánh",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
+      },
+      tint: "hue-rotate(25deg)",
+    },
+    {
+      speciesId: "crystal_mite",
+      rigSpeciesId: "proto",
+      name: "Bọ Thạch Tinh",
+      diet: "omnivore",
+      biomePref: "windswept_crags",
+      enabled: true,
+      isElemental: false,
+      minThreatTier: 1,
+      baseScale: 0.82,
+      baseHp: 112,
+      baseAtk: 13,
+      speed: 5.0,
+      epDrop: 48,
+      geneDrop: "gene_carapace",
+      variants: {
+        Head: "Đầu Mầm Sinh",
+        Body: "Thân Giáp Gai",
+        Wings: "Cánh Dơi Đột Biến",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
+      },
+      tint: "none",
     },
     {
       speciesId: "armored_beetle",
-      rigSpeciesId: "armor",
+      rigSpeciesId: "proto",
       name: "Giáp Thú Sừng Đá",
       diet: "omnivore",
       biomePref: "windswept_crags",
       enabled: true,
+      isElemental: false,
+      minThreatTier: 1,
       baseScale: 1.06,
-      baseHp: 145,
-      baseAtk: 16,
-      speed: 4.8,
-      epDrop: 65,
+      baseHp: 155,
+      baseAtk: 17,
+      speed: 4.9,
+      epDrop: 66,
       geneDrop: "gene_carapace",
       specialSkillId: "enemy_armor_charge",
       variants: {
         Head: "Đầu Sừng Thiết Giáp",
         Body: "Thân Giáp Gai",
         Wings: "Không Cánh",
-        Weapon: "Kiếm Sừng Tinh Thể",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
       },
       tint: "none",
     },
     {
       speciesId: "venom_stalker",
-      rigSpeciesId: "venom",
+      rigSpeciesId: "proto",
       name: "Bọ Cạp Độc Đầm Lầy",
       diet: "carnivore",
       biomePref: "toxic_marsh",
       enabled: true,
-      baseScale: 1.0,
-      baseHp: 115,
-      baseAtk: 15,
-      poisonAtk: 3,
+      isElemental: false,
+      minThreatTier: 1,
+      baseScale: 1.02,
+      baseHp: 125,
+      baseAtk: 16,
+      poisonAtk: 3.5,
       speed: 5.8,
-      epDrop: 70,
+      epDrop: 72,
       geneDrop: "gene_poison",
       specialSkillId: "enemy_venom_spit",
       variants: {
         Head: "Đầu Nanh Độc",
         Body: "Thân Độc Quang",
         Wings: "Không Cánh",
-        Weapon: "Đuôi Bọ Cạp Độc",
+        Tail: "Đuôi Nọc Bọ Cạp",
+        Weapon: "Không Vũ Khí",
       },
       tint: "none",
-    },
-    {
-      speciesId: "horn_predator",
-      rigSpeciesId: "armor",
-      name: "Thú Sừng Săn Mồi",
-      diet: "apex",
-      biomePref: "windswept_crags",
-      enabled: true,
-      baseScale: 1.24,
-      baseHp: 195,
-      baseAtk: 22,
-      speed: 5.6,
-      epDrop: 105,
-      geneDrop: "gene_predator",
-      specialSkillId: "enemy_armor_charge",
-      variants: {
-        Head: "Đầu Sừng Thiết Giáp",
-        Body: "Thân Độc Quang",
-        Wings: "Không Cánh",
-        Weapon: "Kiếm Sừng Tinh Thể",
-      },
-      tint: "hue-rotate(-30deg) saturate(1.2)",
     },
     {
       speciesId: "skywing_hunter",
       rigSpeciesId: "proto",
       name: "Chuồn Vũ Quang",
       diet: "omnivore",
-      biomePref: "windswept_crags",
-      enabled: false, // Tắt theo yêu cầu Để bản sau
+      biomePref: "lush_meadow",
+      enabled: true,
+      isElemental: false,
+      minThreatTier: 1,
       baseScale: 0.96,
-      baseHp: 95,
+      baseHp: 105,
       baseAtk: 15,
       isFlier: true,
-      speed: 7.2,
-      epDrop: 62,
+      speed: 7.0,
+      epDrop: 64,
       geneDrop: "gene_flight",
       variants: {
         Head: "Đầu Mầm Sinh",
-        Body: "Thân Mầm Sinh",
+        Body: "Thân Mầm Quang Hợp",
         Wings: "Cánh Chuồn Quang Học",
-        Weapon: "Vuốt Sơ Sinh",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
       },
       tint: "none",
+    },
+    {
+      speciesId: "horn_predator",
+      rigSpeciesId: "proto",
+      name: "Thú Sừng Săn Mồi",
+      diet: "apex",
+      biomePref: "windswept_crags",
+      enabled: true,
+      isElemental: false,
+      minThreatTier: 1,
+      baseScale: 1.22,
+      baseHp: 210,
+      baseAtk: 23,
+      speed: 5.7,
+      epDrop: 108,
+      geneDrop: "gene_predator",
+      specialSkillId: "enemy_armor_charge",
+      variants: {
+        Head: "Đầu Sừng Thiết Giáp",
+        Body: "Thân Độc Quang",
+        Wings: "Không Cánh",
+        Tail: "Đuôi Nọc Bọ Cạp",
+        Weapon: "Không Vũ Khí",
+      },
+      tint: "hue-rotate(-18deg) saturate(1.15)",
+    },
+
+    // --- LOÀI PHI SINH VẬT / NGUYÊN TỐ (THỨC TỈNH KHI PLAYER ĐỦ MẠNH) ---
+    {
+      speciesId: "magma_frog",
+      rigSpeciesId: "proto",
+      name: "Ếch Dung Nham (Phi Sinh Vật)",
+      diet: "carnivore",
+      biomePref: "toxic_marsh",
+      enabled: true,
+      isElemental: true,
+      minThreatTier: B.FAUNA.elementalUnlockTiers.magma_frog, // Bậc 2+
+      baseScale: 1.12,
+      baseHp: 185,
+      baseAtk: 21,
+      burnAtk: 4.0,
+      speed: 5.6,
+      epDrop: 96,
+      geneDrop: "gene_magma",
+      specialSkillId: "enemy_fire_breath",
+      secondarySkillId: "enemy_lava_leap",
+      variants: {
+        Head: "Đầu Ếch Dung Nham",
+        Body: "Thân Lõi Dung Nham",
+        Wings: "Không Cánh",
+        Tail: "Đuôi Lõi Nhiệt Nham",
+        Weapon: "Không Vũ Khí",
+      },
+      tint: "none",
+    },
+    {
+      speciesId: "frost_golem",
+      rigSpeciesId: "proto",
+      name: "Golem Băng Tinh (Phi Sinh Vật)",
+      diet: "apex",
+      biomePref: "windswept_crags",
+      enabled: true,
+      isElemental: true,
+      minThreatTier: B.FAUNA.elementalUnlockTiers.frost_golem, // Bậc 3+
+      baseScale: 1.26,
+      baseHp: 255,
+      baseAtk: 24,
+      speed: 4.8,
+      epDrop: 125,
+      geneDrop: "gene_frost",
+      specialSkillId: "enemy_frost_shards",
+      variants: {
+        Head: "Đầu Golem Băng Tinh",
+        Body: "Thân Golem Băng Tinh",
+        Wings: "Không Cánh",
+        Tail: "Không Đuôi",
+        Weapon: "Không Vũ Khí",
+      },
+      tint: "none",
+    },
+    {
+      speciesId: "storm_construct",
+      rigSpeciesId: "proto",
+      name: "Thực Thể Lôi Quang (Phi Sinh Vật)",
+      diet: "apex",
+      biomePref: "windswept_crags",
+      enabled: true,
+      isElemental: true,
+      minThreatTier: B.FAUNA.elementalUnlockTiers.storm_construct, // Bậc 4+
+      baseScale: 1.15,
+      baseHp: 225,
+      baseAtk: 26,
+      isFlier: true,
+      speed: 7.4,
+      epDrop: 140,
+      geneDrop: "gene_storm",
+      specialSkillId: "enemy_storm_blink",
+      variants: {
+        Head: "Đầu Golem Băng Tinh",
+        Body: "Thân Lõi Dung Nham",
+        Wings: "Cánh Lôi Quang",
+        Tail: "Đuôi Tụ Điện Lôi Quang",
+        Weapon: "Không Vũ Khí",
+      },
+      tint: "hue-rotate(165deg) saturate(1.25)",
     },
   ];
 
   class EvolutionGeneManager {
     constructor() {
-      this.STORAGE_KEY = B.SAVE_KEY_V2;
+      this.STORAGE_KEY = B.SAVE_KEY_V3 || B.SAVE_KEY_V2;
+      this.LEGACY_KEY_V2 = B.SAVE_KEY_V2;
       this.LEGACY_KEY_V1 = B.SAVE_KEY_V1;
       this.MAX_BODY_SCALE = B.GROWTH.maxBodyScale;
       this.MIN_NEWBORN_SCALE = B.GROWTH.minNewbornScale;
@@ -381,20 +547,21 @@
       this.inheritedEP = 0;
       this.currentLifeEP = 0;
 
-      // Mẫu gen thu thập trong đời hiện tại (chưa giải mã; sẽ mất nếu chết, dùng để mở loài & đột biến khi sinh sản)
       this.samples = {
         gene_poison: 0,
         gene_carapace: 0,
         gene_predator: 0,
         gene_biolum: 0,
+        gene_flight: 0,
+        gene_magma: 0,
+        gene_frost: 0,
+        gene_storm: 0,
       };
 
-      // Đột biến đã truyền qua sinh sản: { mutationId: level (1..3) }
       this.inheritedMutations = {};
-
       this.lastRegressionLostEP = 0;
       this.lastTransitionType = "initial";
-      this.lastTransitionReason = "Khởi đầu dòng giống Nguyên Thuỷ (Thế hệ #1)";
+      this.lastTransitionReason = "Khởi đầu dòng lai Nguyên Thuỷ (Thế hệ #1): Hoàn thành nhiệm vụ để thu Mẫu Phôi rồi chọn cấy bộ phận tại Tổ Nhà khi Sinh Sản.";
       this.antiFarmTracker = {};
       this.generationHistory = [];
     }
@@ -411,62 +578,72 @@
       return Number(this.inheritedMutations[mutId]) || 0;
     }
 
-    /**
-     * Tính toán toàn bộ hiệu ứng bị động từ `inheritedMutations` đang sở hữu
-     */
     getPassiveBonuses() {
-      const resistLv = this.getMutationLevel("resist_toxin");
-      const shellLv = this.getMutationLevel("hard_shell");
-      const bloodLv = this.getMutationLevel("blood_drain");
-      const metabLv = this.getMutationLevel("fast_metabolism");
-      const potentLv = this.speciesId === "venom" ? this.getMutationLevel("potent_venom") : 0;
-      const chainLv = this.speciesId === "venom" ? this.getMutationLevel("venom_chain") : 0;
-      const thornLv = this.speciesId === "armor" ? this.getMutationLevel("thorn_hide") : 0;
-      const crystalLv = this.speciesId === "armor" ? this.getMutationLevel("horn_crystal") : 0;
+      const lv = (id) => this.getMutationLevel(id);
+      const resistLv = lv("resist_toxin");
+      const shellLv = lv("hard_shell");
+      const bloodLv = lv("blood_drain");
+      const metabLv = lv("fast_metabolism");
+      const potentLv = lv("potent_venom");
+      const chainLv = lv("venom_chain");
+      const thornLv = lv("thorn_hide");
+      const crystalLv = lv("horn_crystal");
+      const regenLv = lv("cellular_regen");
+      const pyroLv = lv("pyro_core");
+      const cryoLv = lv("cryo_ward");
+      const stormLv = lv("storm_synapse");
 
       const activePassives = [];
-      for (const [mid, lv] of Object.entries(this.inheritedMutations)) {
-        if (!lv || lv <= 0) continue;
+      for (const [mid, level] of Object.entries(this.inheritedMutations)) {
+        if (!level || level <= 0) continue;
         const mDef = MUTATION_CATALOG[mid];
         if (!mDef) continue;
-        if (mDef.species && mDef.species !== this.speciesId) continue;
         activePassives.push({
           id: mid,
-          level: lv,
+          level,
           icon: mDef.icon,
-          name: `${mDef.name} Cấp ${lv}`,
+          name: `${mDef.name} Cấp ${level}`,
           portable: mDef.portable,
-          detail: mDef.desc(lv),
+          detail: mDef.desc(level),
         });
       }
 
       return {
-        poisonResistPct: resistLv * 10,
-        physDamageReductionPct: shellLv * 12,
-        bonusHp: shellLv * 25,
+        poisonResistPct: resistLv * 12,
+        fireResistPct: resistLv * 12,
+        physDamageReductionPct: shellLv * 11,
+        bonusHp: shellLv * 30,
         lifestealPct: bloodLv * 10,
         bonusAtk: bloodLv * 6,
         staminaRegenMultiplier: 1 + metabLv * 0.18,
-        hungerDrainMultiplier: Math.max(0.45, 1 - metabLv * 0.12),
+        hungerDrainMultiplier: Math.max(0.42, 1 - metabLv * 0.12),
         poisonDamageMultiplier: 1 + potentLv * 0.35,
         poisonZoneRadiusMultiplier: 1 + potentLv * 0.15,
         venomChainTargets: chainLv,
-        thornReflectPct: thornLv * 8,
+        thornReflectPct: thornLv * 10,
         hornCrystalLv: crystalLv,
+        outOfCombatRegenPctPerSec: regenLv * 1.6,
+        fireDamageMultiplier: 1 + pyroLv * 0.32,
+        fireZoneRadiusMultiplier: 1 + pyroLv * 0.14,
+        autoCryoShieldPct: cryoLv * 9,
+        frostDamageMultiplier: 1 + cryoLv * 0.20,
+        cooldownReductionPct: stormLv * 8,
+        moveSpeedBonusPct: stormLv * 6,
         activePassives,
       };
     }
 
-    /**
-     * Trả về thông số hiệu lực của skill sau khi áp dụng đột biến gắn loài (không sửa dữ liệu gốc)
-     */
     getEffectiveSkillParams(skillId) {
       const base = B.SKILLS[skillId];
       if (!base) return null;
       const copy = { ...base };
       const passives = this.getPassiveBonuses();
 
-      if (skillId === "venom_basic" || skillId === "venom_spit" || skillId === "venom_trap") {
+      if (passives.cooldownReductionPct > 0 && copy.cooldown > 0) {
+        copy.cooldown = Number((copy.cooldown * (1 - passives.cooldownReductionPct / 100)).toFixed(2));
+      }
+
+      if (copy.addPoisonStacks || copy.zoneType === "poison") {
         if (copy.poisonDmgPerSec) {
           copy.poisonDmgPerSec = Number((copy.poisonDmgPerSec * passives.poisonDamageMultiplier).toFixed(2));
         }
@@ -478,11 +655,33 @@
         }
       }
 
-      if (skillId === "armor_dash" && passives.hornCrystalLv > 0) {
+      if (copy.addBurnStacks || copy.zoneType === "fire") {
+        copy.atkMult = Number(((copy.atkMult || 1) * (1 + (passives.fireDamageMultiplier - 1) * 0.5)).toFixed(3));
+        if (copy.burnDmgPerSec) {
+          copy.burnDmgPerSec = Number((copy.burnDmgPerSec * passives.fireDamageMultiplier).toFixed(2));
+        }
+        if (copy.zoneTickDamage) {
+          copy.zoneTickDamage = Number((copy.zoneTickDamage * passives.fireDamageMultiplier).toFixed(2));
+        }
+        if (copy.zoneRadius) {
+          copy.zoneRadius = Number((copy.zoneRadius * passives.fireZoneRadiusMultiplier).toFixed(2));
+        }
+      }
+
+      if (copy.addFrostStacks && passives.frostDamageMultiplier > 1) {
+        copy.atkMult = Number(((copy.atkMult || 1) * passives.frostDamageMultiplier).toFixed(3));
+      }
+
+      if ((copy.shape === "dash_capsule" || copy.shape === "leap_slam") && passives.hornCrystalLv > 0) {
         const lv = passives.hornCrystalLv;
-        copy.atkMult = Number((copy.atkMult * (1 + 0.15 * lv)).toFixed(3));
-        copy.dashDistance = Number((copy.dashDistance + 1.0 * lv).toFixed(2));
-        copy.dashSpeed = Number((copy.dashDistance / copy.dashDuration).toFixed(2));
+        copy.atkMult = Number(((copy.atkMult || 1) * (1 + 0.15 * lv)).toFixed(3));
+        if (copy.dashDistance) {
+          copy.dashDistance = Number((copy.dashDistance + 1.2 * lv).toFixed(2));
+          copy.dashSpeed = Number((copy.dashDistance / copy.dashDuration).toFixed(2));
+        }
+        if (copy.maxRange) {
+          copy.maxRange = Number((copy.maxRange + 1.2 * lv).toFixed(2));
+        }
       }
 
       return copy;
@@ -501,7 +700,7 @@
       );
 
       const ancestorSizeOffset = Math.min(0.18, (1 - Math.exp(-this.inheritedEP / 600)) * 0.18);
-      const lifeGrowth = (1 - Math.exp(-this.currentLifeEP / 240)) * 0.69;
+      const lifeGrowth = (1 - Math.exp(-this.currentLifeEP / 240)) * 0.72;
       const bodyScale = Math.min(
         this.MAX_BODY_SCALE,
         Number((this.MIN_NEWBORN_SCALE + ancestorSizeOffset + lifeGrowth).toFixed(3))
@@ -510,18 +709,20 @@
       let stageLabel = "Ấu Trùng Sơ Sinh";
       if (stage >= 2 && stage < 4) stageLabel = "Cá Thể Trưởng Thành";
       else if (stage >= 4 && stage < 7) stageLabel = "Thể Tiến Hoá Cao Cấp";
-      else if (stage >= 7) stageLabel = "Đỉnh Tiến Hoá Cổ Đại";
+      else if (stage >= 7 && stage < 10) stageLabel = "Đỉnh Tiến Hoá Cổ Đại";
+      else if (stage >= 10) stageLabel = "Thực Thể Siêu Tiến Hoá";
 
       const ancestorBonusMult = 1 + (1 - Math.exp(-this.inheritedEP / 800)) * 0.55;
       const passives = this.getPassiveBonuses();
 
       const maxHp = Math.round(
-        (sp.baseStats.baseHp + (stage - 1) * 22) * ancestorBonusMult + passives.bonusHp
+        (sp.baseStats.baseHp + (stage - 1) * 24) * ancestorBonusMult + passives.bonusHp
       );
       const baseAtk = Math.round(
-        (sp.baseStats.baseAtk + (stage - 1) * 3.5) * ancestorBonusMult + passives.bonusAtk
+        (sp.baseStats.baseAtk + (stage - 1) * 3.8) * ancestorBonusMult + passives.bonusAtk
       );
       const maxStamina = Math.round(sp.baseStats.maxStamina + (stage - 1) * 10);
+      const baseSpeed = Number((sp.baseStats.baseSpeed * (1 + passives.moveSpeedBonusPct / 100)).toFixed(2));
 
       return {
         totalEP,
@@ -534,7 +735,7 @@
         maxHp,
         baseAtk,
         maxStamina,
-        baseSpeed: sp.baseStats.baseSpeed,
+        baseSpeed,
         ancestorBonusPct: Math.round((ancestorBonusMult - 1) * 100),
       };
     }
@@ -544,9 +745,6 @@
       return { ...sp.fallbackVariants };
     }
 
-    /**
-     * Thu mẫu gen trong đời hiện tại kèm cơ chế chống farm theo ô 22 đơn vị
-     */
     addGeneSampleWithAntiFarm(geneKey, sourceSignature, rawSamples = 1) {
       if (!GENE_SOURCES[geneKey] || GENE_SOURCES[geneKey].enabled === false) {
         return { addedSamples: 0, antiFarmBlocked: false };
@@ -576,13 +774,6 @@
       return Object.values(this.samples).reduce((acc, v) => acc + (Number(v) || 0), 0);
     }
 
-    /**
-     * Kiểm tra 4 điều kiện Sinh Sản:
-     * 1. currentLifeEP >= 200
-     * 2. hunger >= 60
-     * 3. Đứng trong bán kính 6m của một Tổ Sinh Sản
-     * 4. Không bị sát thương trong 5s gần nhất
-     */
     evaluateReproductionState(player, nests, nowSec) {
       const req = B.REPRODUCTION;
       const epOk = this.currentLifeEP >= req.minLifeEP;
@@ -600,8 +791,8 @@
 
       const missing = [];
       if (!epOk) missing.push(`${this.currentLifeEP}/${req.minLifeEP} EP`);
-      if (!hungerOk) missing.push(`Đói ${Math.floor(player.hunger)}/${req.minHunger}%`);
-      if (!nestOk) missing.push(`Cách Tổ ${Math.ceil(minNestDist)}m (>6m)`);
+      if (!hungerOk) missing.push(`No ${Math.floor(player.hunger)}/${req.minHunger}%`);
+      if (!nestOk) missing.push(`Cách Tổ Nhà ${Number.isFinite(minNestDist) ? Math.ceil(minNestDist) + "m (>6m)" : "xa"}`);
       if (!combatOk) missing.push(`Đang giao tranh (${Math.ceil(req.noDamageSeconds - timeSinceHit)}s)`);
 
       return {
@@ -616,246 +807,6 @@
       };
     }
 
-    /**
-     * Bước 4a — Lấy danh sách loài con có thể chọn khi Sinh Sản:
-     * - Loài hiện tại luôn chọn được.
-     * - Các loài đã bật (`enabled: true`) khác nếu `samples[sourceGene] >= 3` trong đời này.
-     * - Nếu đã rời `proto` (đang là `venom` hoặc `armor`), không quay lại `proto`.
-     */
-    getOffspringSpeciesChoices() {
-      const choices = [];
-      for (const sp of Object.values(SPECIES_CATALOG)) {
-        if (!sp.enabled) continue;
-        if (sp.id === "proto" && this.speciesId !== "proto") {
-          continue; // Không quay lại proto
-        }
-        const isCurrent = sp.id === this.speciesId;
-        const curSamples = sp.sourceGene ? this.samples[sp.sourceGene] || 0 : 0;
-        const unlockedBySamples = sp.sourceGene ? curSamples >= sp.unlockSamples : true;
-        const canSelect = isCurrent || unlockedBySamples;
-
-        choices.push({
-          species: sp,
-          isCurrent,
-          curSamples,
-          needSamples: sp.unlockSamples,
-          canSelect,
-        });
-      }
-      return choices;
-    }
-
-    /**
-     * Bước 4b — Rút 3 đột biến hợp lệ cho loài con `chosenSpeciesId`:
-     * - Lấy các đột biến hợp lệ với loài vừa chọn (`portable: true` hoặc `species === chosenSpeciesId`)
-     *   có `samples[sourceGene] >= 2` và chưa đạt cấp tối đa (3).
-     * - Nếu thiếu dưới 3 lựa chọn, bù bằng đột biến `portable` ngẫu nhiên (chưa max cấp, hoặc bất kỳ nếu đã max)
-     *   để luôn có đủ 3 lựa chọn.
-     */
-    roll3MutationsForOffspring(chosenSpeciesId) {
-      const reqSamples = B.REPRODUCTION.mutationSourceSamples; // 2 mẫu
-      const qualifiedPool = [];
-      const fallbackPortablePool = [];
-
-      for (const mDef of Object.values(MUTATION_CATALOG)) {
-        const validForSpecies = mDef.portable || mDef.species === chosenSpeciesId;
-        if (!validForSpecies) continue;
-
-        const curLv = this.getMutationLevel(mDef.id);
-        const hasEnoughSamples = (this.samples[mDef.sourceGene] || 0) >= reqSamples;
-
-        if (hasEnoughSamples && curLv < mDef.maxLevel) {
-          qualifiedPool.push(mDef);
-        } else if (mDef.portable && curLv < mDef.maxLevel) {
-          fallbackPortablePool.push(mDef);
-        } else if (mDef.portable) {
-          fallbackPortablePool.push(mDef);
-        }
-      }
-
-      // Shuffle helper
-      const shuffle = (arr) => {
-        const a = arr.slice();
-        for (let i = a.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [a[i], a[j]] = [a[j], a[i]];
-        }
-        return a;
-      };
-
-      const picked = [];
-      for (const m of shuffle(qualifiedPool)) {
-        if (picked.length < 3 && !picked.some((p) => p.id === m.id)) {
-          picked.push(m);
-        }
-      }
-      for (const m of shuffle(fallbackPortablePool)) {
-        if (picked.length < 3 && !picked.some((p) => p.id === m.id)) {
-          picked.push(m);
-        }
-      }
-      // In case all portable were already in picked or maxed, pad from any valid species mutation
-      if (picked.length < 3) {
-        for (const m of Object.values(MUTATION_CATALOG)) {
-          if ((m.portable || m.species === chosenSpeciesId) && !picked.some((p) => p.id === m.id)) {
-            picked.push(m);
-            if (picked.length === 3) break;
-          }
-        }
-      }
-
-      return picked.map((mDef) => {
-        const curLv = this.getMutationLevel(mDef.id);
-        const nextLv = Math.min(mDef.maxLevel, curLv + 1);
-        const fromSamples = (this.samples[mDef.sourceGene] || 0) >= reqSamples;
-        return {
-          mutation: mDef,
-          currentLevel: curLv,
-          nextLevel: nextLv,
-          isMaxed: curLv >= mDef.maxLevel,
-          fromSamples,
-        };
-      });
-    }
-
-    /**
-     * Thực hiện chuyển giao Sinh Sản sau khi người chơi hoàn tất 2 bước chọn:
-     * - Nếu đổi loài (`targetSpeciesId !== this.speciesId`):
-     *   Giữ tối đa 3 đột biến `portable` (ưu tiên cấp cao nhất); bỏ các đột biến gắn loài cũ (ghi vào lịch sử).
-     * - Nếu giữ nguyên loài:
-     *   Giữ tất cả đột biến, tối đa 5 đột biến; nếu vượt quá 5 thì bỏ 1 đột biến do người chơi chỉ định (`discardMutationId`).
-     * - Sau đó cộng/nâng cấp đột biến vừa chọn `chosenMutationId` (+1 cấp, tối đa cấp 3).
-     * - Seed mới, giữ 100% EP, reset `samples` về 0, `generation + 1`.
-     */
-    completeReproduction(targetSpeciesId, chosenMutationId, discardMutationId = null, customNewSeed = null) {
-      const prevSpeciesId = this.speciesId;
-      const isSwitchingSpecies = targetSpeciesId !== prevSpeciesId;
-      const totalBefore = this.getTotalEP();
-      const droppedMutationsLog = [];
-
-      const nextMutations = {};
-
-      if (isSwitchingSpecies) {
-        // Lọc các đột biến portable hiện có, sắp xếp theo cấp giảm dần, lấy tối đa 3
-        const portables = [];
-        for (const [mid, lv] of Object.entries(this.inheritedMutations)) {
-          if (!lv || lv <= 0) continue;
-          const mDef = MUTATION_CATALOG[mid];
-          if (!mDef) continue;
-          if (mDef.portable) {
-            portables.push({ id: mid, lv, name: mDef.name });
-          } else {
-            droppedMutationsLog.push(`${mDef.name} Cấp ${lv} (gắn loài cũ)`);
-          }
-        }
-        portables.sort((a, b) => b.lv - a.lv);
-
-        // Nếu đột biến mới chọn là portable và chưa có trong top 3, dành 1 chỗ nếu cần
-        const maxKeep = B.REPRODUCTION.maxPortableOnSwitch; // 3
-        for (let i = 0; i < portables.length; i++) {
-          if (i < maxKeep) {
-            nextMutations[portables[i].id] = portables[i].lv;
-          } else {
-            droppedMutationsLog.push(`${portables[i].name} Cấp ${portables[i].lv} (vượt trần 3 bị động khi đổi loài)`);
-          }
-        }
-      } else {
-        // Giữ loài: chép toàn bộ đột biến hiện tại
-        for (const [mid, lv] of Object.entries(this.inheritedMutations)) {
-          if (lv > 0 && MUTATION_CATALOG[mid]) {
-            nextMutations[mid] = lv;
-          }
-        }
-      }
-
-      // Áp dụng đột biến được chọn ở Bước 2
-      if (chosenMutationId && MUTATION_CATALOG[chosenMutationId]) {
-        const mDef = MUTATION_CATALOG[chosenMutationId];
-        const curLv = nextMutations[chosenMutationId] || 0;
-        nextMutations[chosenMutationId] = Math.min(mDef.maxLevel, curLv + 1);
-
-        // Kiểm tra trần sau khi thêm đột biến mới
-        const keys = Object.keys(nextMutations);
-        if (isSwitchingSpecies && mDef.portable) {
-          // Nếu đổi loài mà tổng số đột biến portable vượt 3, bỏ cái thấp nhất không phải cái vừa chọn
-          const pKeys = keys.filter((k) => MUTATION_CATALOG[k]?.portable);
-          if (pKeys.length > B.REPRODUCTION.maxPortableOnSwitch) {
-            const victim =
-              discardMutationId && nextMutations[discardMutationId] && discardMutationId !== chosenMutationId
-                ? discardMutationId
-                : pKeys.filter((k) => k !== chosenMutationId).sort((a, b) => nextMutations[a] - nextMutations[b])[0];
-            if (victim) {
-              droppedMutationsLog.push(`${MUTATION_CATALOG[victim].name} Cấp ${nextMutations[victim]}`);
-              delete nextMutations[victim];
-            }
-          }
-        } else if (!isSwitchingSpecies && keys.length > B.REPRODUCTION.maxMutationsSameSpecies) {
-          const victim =
-            discardMutationId && nextMutations[discardMutationId] && discardMutationId !== chosenMutationId
-              ? discardMutationId
-              : keys.filter((k) => k !== chosenMutationId).sort((a, b) => nextMutations[a] - nextMutations[b])[0];
-          if (victim) {
-            droppedMutationsLog.push(`${MUTATION_CATALOG[victim].name} Cấp ${nextMutations[victim]}`);
-            delete nextMutations[victim];
-          }
-        }
-      }
-
-      const chosenMutName =
-        chosenMutationId && MUTATION_CATALOG[chosenMutationId]
-          ? `${MUTATION_CATALOG[chosenMutationId].name} (Cấp ${nextMutations[chosenMutationId]})`
-          : "Không có";
-
-      const spBeforeName = SPECIES_CATALOG[prevSpeciesId]?.name || prevSpeciesId;
-      const spAfterName = SPECIES_CATALOG[targetSpeciesId]?.name || targetSpeciesId;
-
-      this.generationHistory.unshift({
-        generation: this.generation,
-        seed: this.currentSeed,
-        outcome: isSwitchingSpecies
-          ? `Sinh sản & Tiến hoá loài: ${spBeforeName} → ${spAfterName}`
-          : `Sinh sản duy trì loài: ${spAfterName}`,
-        epBefore: totalBefore,
-        epInherited: totalBefore,
-        epLost: 0,
-        chosenMutation: chosenMutName,
-        droppedMutations: droppedMutationsLog,
-      });
-      if (this.generationHistory.length > 15) this.generationHistory.pop();
-
-      this.generation += 1;
-      this.speciesId = targetSpeciesId;
-      this.inheritedEP = totalBefore;
-      this.currentLifeEP = 0;
-      this.inheritedMutations = nextMutations;
-      this.samples = { gene_poison: 0, gene_carapace: 0, gene_predator: 0, gene_biolum: 0 };
-      this.antiFarmTracker = {};
-      this.lastRegressionLostEP = 0;
-      this.lastTransitionType = "reproduce";
-      this.lastTransitionReason = `Sinh sản sang Thế hệ #${this.generation} (${spAfterName}): Kế thừa 100% EP (${totalBefore} EP), nhận đột biến [${chosenMutName}]${
-        droppedMutationsLog.length ? `, loại bỏ: ${droppedMutationsLog.join(", ")}` : ""
-      }.`;
-      this.currentSeed = customNewSeed || this.generateNewSeed(this.generation);
-
-      this.saveToStorage();
-      return {
-        generation: this.generation,
-        newSeed: this.currentSeed,
-        speciesId: this.speciesId,
-        speciesName: spAfterName,
-        epInherited: totalBefore,
-        chosenMutName,
-        droppedMutationsLog,
-      };
-    }
-
-    /**
-     * Khi Chết (triggerDeathTransition):
-     * - Mất đúng 20% tổng EP (kế thừa 80% EP).
-     * - Xoá toàn bộ `samples` (mẫu gen chưa giải mã trong đời đó).
-     * - Giữ nguyên 100% `inheritedMutations` (đột biến đã truyền) và `speciesId` hiện tại.
-     * - Sang Thế hệ +1 với Seed mới.
-     */
     triggerDeathTransition(newSeedOptional) {
       const totalBefore = this.getTotalEP();
       const lost20Pct = Math.round(totalBefore * B.DEATH.epLossRatio);
@@ -866,11 +817,11 @@
       this.generationHistory.unshift({
         generation: this.generation,
         seed: this.currentSeed,
-        outcome: `Tử vong (-20% EP, mất ${lostSamplesCount} mẫu gen chưa giải mã)`,
+        outcome: `Tử vong (-20% EP, giữ nguyên bộ phận đã cấy & điểm gen)`,
         epBefore: totalBefore,
         epInherited: retained80Pct,
         epLost: lost20Pct,
-        chosenMutation: `Giữ ${keptMutCount} đột biến đã truyền`,
+        chosenMutation: `Giữ ${keptMutCount} nhánh gen`,
         droppedMutations: [],
       });
       if (this.generationHistory.length > 15) this.generationHistory.pop();
@@ -878,11 +829,11 @@
       this.generation += 1;
       this.inheritedEP = retained80Pct;
       this.currentLifeEP = 0;
-      this.samples = { gene_poison: 0, gene_carapace: 0, gene_predator: 0, gene_biolum: 0 };
+      for (const k of Object.keys(this.samples)) this.samples[k] = 0;
       this.antiFarmTracker = {};
       this.lastRegressionLostEP = lost20Pct;
       this.lastTransitionType = "death";
-      this.lastTransitionReason = `Tử vong ở Thế hệ #${this.generation - 1}: Mất 20% EP (-${lost20Pct} EP) & ${lostSamplesCount} mẫu gen chưa giải mã; Giữ 80% EP (${retained80Pct} EP), loài [${this.getCurrentSpecies().name}] & ${keptMutCount} đột biến đã truyền.`;
+      this.lastTransitionReason = `Tử vong ở Thế hệ #${this.generation - 1}: Mất 20% EP (-${lost20Pct} EP); kế thừa 80% EP (${retained80Pct} EP), giữ toàn bộ Điểm Gen, nhánh gen và bộ phận đã cấy.`;
       this.currentSeed = newSeedOptional || this.generateNewSeed(this.generation);
 
       this.saveToStorage();
@@ -900,7 +851,7 @@
     saveToStorage() {
       try {
         const payload = {
-          version: 2,
+          version: 3,
           generation: this.generation,
           currentSeed: this.currentSeed,
           speciesId: this.speciesId,
@@ -916,18 +867,20 @@
         localStorage.setItem(this.STORAGE_KEY, JSON.stringify(payload));
         return true;
       } catch (err) {
-        console.warn("Không thể lưu tiến trình V2 vào localStorage:", err);
+        console.warn("Không thể lưu tiến trình vào localStorage:", err);
         return false;
       }
     }
 
     loadFromStorage() {
       try {
-        // Kiểm tra nếu có save V1 cũ mà chưa có V2 thì bỏ qua và đánh dấu báo toast
-        const rawV2 = localStorage.getItem(this.STORAGE_KEY);
+        let raw = localStorage.getItem(this.STORAGE_KEY);
+        if (!raw && this.LEGACY_KEY_V2) {
+          raw = localStorage.getItem(this.LEGACY_KEY_V2);
+        }
         const rawV1 = localStorage.getItem(this.LEGACY_KEY_V1);
 
-        if (!rawV2) {
+        if (!raw) {
           if (rawV1) {
             this.v1SkippedNotice = true;
             localStorage.removeItem(this.LEGACY_KEY_V1);
@@ -935,21 +888,18 @@
           return false;
         }
 
-        const data = JSON.parse(rawV2);
-        if (!data || data.version !== 2) return false;
+        const data = JSON.parse(raw);
+        if (!data || (data.version !== 3 && data.version !== 2)) return false;
 
         this.generation = Number(data.generation) || 1;
         this.currentSeed = data.currentSeed || this.generateNewSeed(this.generation);
-        this.speciesId = SPECIES_CATALOG[data.speciesId]?.enabled ? data.speciesId : "proto";
+        this.speciesId = "proto";
         this.inheritedEP = Number(data.inheritedEP) || 0;
         this.currentLifeEP = Number(data.currentLifeEP) || 0;
 
-        this.samples = {
-          gene_poison: Number(data.samples?.gene_poison) || 0,
-          gene_carapace: Number(data.samples?.gene_carapace) || 0,
-          gene_predator: Number(data.samples?.gene_predator) || 0,
-          gene_biolum: Number(data.samples?.gene_biolum) || 0,
-        };
+        for (const k of Object.keys(this.samples)) {
+          this.samples[k] = Math.max(0, Number(data.samples?.[k]) || 0);
+        }
 
         this.inheritedMutations = {};
         if (data.inheritedMutations && typeof data.inheritedMutations === "object") {
@@ -962,11 +912,11 @@
 
         this.lastRegressionLostEP = Number(data.lastRegressionLostEP) || 0;
         this.lastTransitionType = data.lastTransitionType || "initial";
-        this.lastTransitionReason = data.lastTransitionReason || "Đã khôi phục bản lưu V2";
+        this.lastTransitionReason = data.lastTransitionReason || "Đã khôi phục dòng lai";
         this.generationHistory = Array.isArray(data.generationHistory) ? data.generationHistory : [];
         return true;
       } catch (err) {
-        console.warn("Lỗi đọc localStorage V2:", err);
+        console.warn("Lỗi đọc localStorage:", err);
         return false;
       }
     }

@@ -3,11 +3,11 @@
   "displayName": "Bọ Cạp Độc Đầm Lầy",
   "muzzle": {
     "down": [
-      18,
-      -68
+      16,
+      -66
     ],
     "up": [
-      -18,
+      -16,
       -76
     ],
     "left": [

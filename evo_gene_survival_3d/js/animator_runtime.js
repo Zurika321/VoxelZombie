@@ -1,11 +1,11 @@
 /**
- * Bone Animator Studio v20/v23 Multi-Species Runtime Engine
- * - Preloads all 3 species packages (`proto`, `venom`, `armor`) from `window.DEFAULT_CREATURE_STUDIO_PACKAGE`
- *   and `window.SPECIES_PACKAGES` so species switching on reproduction is instant and stutter-free.
- * - Falls back cleanly to `DEFAULT_CREATURE_STUDIO_PACKAGE` with species GroupBlock overrides if a species
- *   package is missing, and falls back to `"Attack"` if a custom skill animation (`Sweep`, `Dash`, `Throw`, `Stomp`)
- *   is missing in a custom imported rig.
- * - Provides `getMuzzleOffset(speciesId, dir, scale)` from `window.SPECIES_META`.
+ * Bone Animator Studio v23 Compatible Runtime Engine (js/animator_runtime.js)
+ * - Nạp chuẩn gói `BoneAnimatorStudioWeb` (version 2) xuất từ `Bone_Animator_Studio.html`.
+ * - Hỗ trợ đầy đủ:
+ *   + `rigsByDir` 4 hướng (`down`, `up`, `left`, `right`)
+ *   + `groupBlocks` độc quyền ID số nguyên (`Head`, `Body`, `Wings`, `Tail`, `Weapon`)
+ *   + `animationSets` với keyframe đủ 5 trường (`x`, `y`, `a`, `l`, `ease`), `blockKeys` theo frame, `sx`/`sy`/`skewX`/`skewY`.
+ *   + Xuất ngược lại gói JSON chuẩn 100% để mở trực tiếp trong `Bone_Animator_Studio.html` mà không mất bất kỳ thông số nào.
  */
 (function () {
   const D = Math.PI / 180;
@@ -29,30 +29,39 @@
       Head: "Đầu Mầm Sinh",
       Body: "Thân Mầm Sinh",
       Wings: "Không Cánh",
-      Weapon: "Vuốt Sơ Sinh",
+      Tail: "Không Đuôi",
+      Weapon: "Không Vũ Khí",
     },
     venom: {
       Head: "Đầu Nanh Độc",
       Body: "Thân Độc Quang",
       Wings: "Không Cánh",
-      Weapon: "Đuôi Bọ Cạp Độc",
+      Tail: "Đuôi Nọc Bọ Cạp",
+      Weapon: "Không Vũ Khí",
     },
     armor: {
       Head: "Đầu Sừng Thiết Giáp",
       Body: "Thân Giáp Gai",
       Wings: "Không Cánh",
-      Weapon: "Kiếm Sừng Tinh Thể",
+      Tail: "Không Đuôi",
+      Weapon: "Không Vũ Khí",
     },
   };
 
   class SingleRigPackage {
     constructor(pkg) {
       const rawModel = pkg.model && typeof pkg.model === "object" ? pkg.model : pkg;
-      this.format = pkg.format || "BoneAnimatorStudioWeb";
-      this.version = pkg.version || 2;
+      this.format = "BoneAnimatorStudioWeb";
+      this.version = 2;
       this.model = clone(rawModel);
       this.assets = clone(pkg.assets && typeof pkg.assets === "object" ? pkg.assets : {});
       this.images = {};
+
+      this.model.dirMode = 4;
+      this.model.initialDirMode = 4;
+      this.model.activeDirs = DIRS.slice();
+      this.model.dir = DIRS.includes(this.model.dir) ? this.model.dir : "down";
+      this.model.effects = Array.isArray(this.model.effects) ? this.model.effects : [];
 
       if (!this.model.rigsByDir) this.model.rigsByDir = {};
       for (const d of DIRS) {
@@ -65,11 +74,37 @@
       }
       this.model.groupBlocks = Array.isArray(this.model.groupBlocks) ? this.model.groupBlocks : [];
       this.model.animationSets = Array.isArray(this.model.animationSets) ? this.model.animationSets : [];
+      if (!this.model.activeAnimation && this.model.animationSets.length) {
+        this.model.activeAnimation = this.model.animationSets[0].name;
+      }
 
-      for (const [name, src] of Object.entries(this.assets)) {
-        const img = new Image();
-        img.src = src;
-        this.images[name] = img;
+      // Chuẩn hóa mọi keyframe đảm bảo luôn có đủ 5 trường {x, y, a, l, ease} đúng chuẩn Bone_Animator_Studio.html
+      for (const set of this.model.animationSets) {
+        if (!set.dirs) set.dirs = {};
+        for (const d of DIRS) {
+          const clip = set.dirs[d] || (set.dirs[d] = { fps: 12, frames: 16, keys: {}, blockKeys: {}, effectTracks: {} });
+          clip.blockKeys = clip.blockKeys && typeof clip.blockKeys === "object" ? clip.blockKeys : {};
+          clip.effectTracks = clip.effectTracks && typeof clip.effectTracks === "object" ? clip.effectTracks : {};
+          const boneMap = new Map((this.model.rigsByDir[d]?.bones || []).map((b) => [String(b.id), b]));
+          for (const [bId, track] of Object.entries(clip.keys || {})) {
+            const ref = boneMap.get(String(bId));
+            for (const kf of Object.values(track || {})) {
+              if (!Number.isFinite(+kf.x)) kf.x = ref?.x || 0;
+              if (!Number.isFinite(+kf.y)) kf.y = ref?.y || 0;
+              if (!Number.isFinite(+kf.a)) kf.a = ref?.a || 0;
+              if (!Number.isFinite(+kf.l) || +kf.l <= 0) kf.l = ref?.l || 40;
+              if (!kf.ease) kf.ease = "linear";
+            }
+          }
+        }
+      }
+
+      if (typeof Image !== "undefined") {
+        for (const [name, src] of Object.entries(this.assets)) {
+          const img = new Image();
+          img.src = src;
+          this.images[name] = img;
+        }
       }
     }
   }
@@ -89,11 +124,10 @@
         if (spMap[sid]) {
           this.packages[sid] = new SingleRigPackage(spMap[sid]);
         } else {
-          this.packages[sid] = null; // Will fallback to proto package + GroupBlock override
+          this.packages[sid] = null;
         }
       }
 
-      // Expose current active package fields for Studio Import/Export modal compatibility
       this.activeSpeciesId = "proto";
       this.syncActiveHandles("proto");
     }
@@ -120,6 +154,9 @@
       if (!pkg || typeof pkg !== "object") {
         throw new Error("Gói JSON nhân vật không hợp lệ.");
       }
+      if (pkg.format && pkg.format !== "BoneAnimatorStudioWeb") {
+        throw new Error("Cần định dạng JSON Web 'BoneAnimatorStudioWeb' từ Bone Animator Studio.");
+      }
       const sid = targetSpeciesId || this.activeSpeciesId || "proto";
       this.packages[sid] = new SingleRigPackage(pkg);
       this.syncActiveHandles(sid);
@@ -127,20 +164,33 @@
 
     exportStudioPackage(variantOverrides, speciesId = null) {
       const pkg = this.getRigPackage(speciesId || this.activeSpeciesId);
-      const out = {
-        format: "BoneAnimatorStudioWeb",
-        version: 2,
-        model: clone(pkg.model),
-        assets: clone(pkg.assets),
-      };
+      const modelCopy = clone(pkg.model);
+      delete modelCopy.anims;
+      delete modelCopy.anim;
+      modelCopy.dirMode = 4;
+      modelCopy.initialDirMode = 4;
+      modelCopy.activeDirs = DIRS.slice();
+      modelCopy.dir = DIRS.includes(modelCopy.dir) ? modelCopy.dir : "down";
+      const activeRig = modelCopy.rigsByDir[modelCopy.dir] || modelCopy.rigsByDir.down;
+      if (activeRig) {
+        modelCopy.bones = clone(activeRig.bones);
+        modelCopy.blocks = clone(activeRig.blocks);
+      }
+
       if (variantOverrides && typeof variantOverrides === "object") {
-        for (const g of out.model.groupBlocks) {
-          if (variantOverrides[g.name]) {
+        for (const g of modelCopy.groupBlocks || []) {
+          if (variantOverrides[g.name] !== undefined) {
             g.defaultVariant = variantOverrides[g.name];
           }
         }
       }
-      return out;
+
+      return {
+        format: "BoneAnimatorStudioWeb",
+        version: 2,
+        model: modelCopy,
+        assets: clone(pkg.assets),
+      };
     }
 
     getMuzzleOffset(speciesId, dir, scale = 1.0) {
@@ -157,10 +207,6 @@
       };
     }
 
-    /**
-     * Looks up animation clip `animName` in species package; if missing (e.g. Sweep/Dash/Throw/Stomp on fallback rig),
-     * automatically falls back to `"Attack"`, then `"Idle"`.
-     */
     getClip(animName, dir, speciesId = "proto") {
       const pkg = this.getRigPackage(speciesId);
       let set = pkg.model.animationSets.find((s) => s.name === animName);
@@ -171,21 +217,44 @@
         set = pkg.model.animationSets[0];
       }
       if (!set) {
-        return { name: "Idle", fps: 12, frames: 16, keys: {}, loop: true, isCombat: false };
+        return { name: "Idle", fps: 12, frames: 16, keys: {}, blockKeys: {}, loop: true, isCombat: false };
       }
       const dClip = (set.dirs && set.dirs[dir]) || (set.dirs && set.dirs.down) || {
         fps: 12,
         frames: 16,
         keys: {},
+        blockKeys: {},
       };
       return {
         name: set.name,
         fps: dClip.fps || 12,
         frames: dClip.frames || 16,
         keys: dClip.keys || {},
+        blockKeys: dClip.blockKeys || {},
         loop: set.unity ? !!set.unity.loop : true,
         isCombat: set.unity ? !!set.unity.isCombat : false,
       };
+    }
+
+    resolveBlockFrameState(block, blockKeys, frame) {
+      let visible = block.visible !== false;
+      let imgName = block.img || "";
+      if (blockKeys && typeof blockKeys === "object") {
+        const frames = Object.keys(blockKeys)
+          .map(Number)
+          .filter((n) => !Number.isNaN(n) && n <= frame)
+          .sort((a, b) => a - b);
+        for (const f of frames) {
+          const list = blockKeys[f];
+          if (!Array.isArray(list)) continue;
+          const entry = list.find((st) => Number(st.blockId) === Number(block.id));
+          if (entry) {
+            if (typeof entry.visible === "boolean") visible = entry.visible;
+            if (typeof entry.image === "string" && entry.image) imgName = entry.image;
+          }
+        }
+      }
+      return { visible, imgName };
     }
 
     poseBone(bone, keysForBone, frame, totalFrames, loop) {
@@ -314,7 +383,7 @@
         }
       }
 
-      return { W, blocks: rig.blocks, footY, pkg };
+      return { W, blocks: rig.blocks, footY, pkg, clip };
     }
 
     groupBlockAllows(blockId, variantOverrides, speciesId = "proto") {
@@ -350,14 +419,13 @@
         alpha = 1.0,
       } = opts;
 
-      // Fallback GroupBlock override if a species doesn't have its own package loaded
       const effectiveVariants =
         !this.hasDedicatedPackage(speciesId) && FALLBACK_SPECIES_VARIANTS[speciesId]
           ? FALLBACK_SPECIES_VARIANTS[speciesId]
           : variantOverrides;
 
       const solved = this.solveRig(dir, animName, frame, speciesId);
-      const { W, blocks, footY, pkg } = solved;
+      const { W, blocks, footY, pkg, clip } = solved;
 
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -373,19 +441,26 @@
       }
 
       const orderedBlocks = blocks
-        .filter((k) => k.visible !== false && this.groupBlockAllows(k.id, effectiveVariants, speciesId))
+        .filter((k) => !k.effectId && this.groupBlockAllows(k.id, effectiveVariants, speciesId))
         .slice()
         .sort((a, b) => (a.z || 0) - (b.z || 0) || a.id - b.id);
 
       for (const k of orderedBlocks) {
-        const w = W[k.b];
+        const frameState = this.resolveBlockFrameState(k, clip.blockKeys, frame);
+        if (!frameState.visible) continue;
+
+        const w = k.b ? W[k.b] : { hx: k.x || 0, hy: k.y || 0, wa: k.a || 0, len: k.freeW || 64 };
         if (!w) continue;
-        const img = k.img ? pkg.images[k.img] : null;
+        const img = frameState.imgName ? pkg.images[frameState.imgName] : null;
         const r0 = w.len;
 
         ctx.save();
         ctx.translate(w.hx, w.hy);
         ctx.rotate(w.wa * D);
+        ctx.translate((k.ox || 0), (k.oy || 0));
+        if ((k.sx && k.sx !== 1) || (k.sy && k.sy !== 1)) {
+          ctx.scale(k.sx || 1, k.sy || 1);
+        }
         ctx.translate(r0 * 0.5 + (k.ix || 0), k.iy || 0);
         ctx.rotate((k.ir || 0) * D);
         if (k.fx) {

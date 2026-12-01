@@ -1,23 +1,23 @@
 {
   "id": "proto",
-  "displayName": "Mầm Sinh Nguyên Thuỷ",
+  "displayName": "Dòng Lai Tiến Hoá",
   "muzzle": {
     "down": [
       0,
-      -48
+      -52
     ],
     "up": [
       0,
-      -72
+      -74
     ],
     "left": [
-      -32,
+      -34,
       -56
     ],
     "right": [
-      32,
+      34,
       -56
     ]
   },
-  "footRadiusPx": 22
+  "footRadiusPx": 24
 }
