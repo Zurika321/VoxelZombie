@@ -988,7 +988,7 @@
       },
       {
         "name": "Weapon",
-        "defaultVariant": "Vuốt Sơ Sinh",
+        "defaultVariant": "Không Vũ Khí",
         "variants": [
           {
             "name": "Vuốt Sơ Sinh",
@@ -1007,6 +1007,10 @@
             "blockIds": [
               137
             ]
+          },
+          {
+            "name": "Không Vũ Khí",
+            "blockIds": []
           }
         ]
       }

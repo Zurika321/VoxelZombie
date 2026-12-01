@@ -830,3 +830,13 @@ html, body {
   border-color: #7dd3fc;
   color: #f0f9ff;
 }
+/* Hybrid lineage missions and compact body-part controls */
+.mission-panel { position: fixed; top: 178px; right: 12px; width: min(310px, calc(100vw - 24px)); z-index: 18; pointer-events: none; background: rgba(7, 18, 27, .82); border: 1px solid rgba(94, 234, 212, .38); border-radius: 10px; color: #d1fae5; padding: 9px 11px; font: 11px/1.5 Arial, sans-serif; backdrop-filter: blur(7px); }
+.mission-panel strong { display: block; font-size: 12px; margin-bottom: 5px; }
+.mission-line { border-top: 1px solid rgba(148, 163, 184, .22); padding: 4px 0; }
+.mission-line.done { color: #86efac; }
+.hybrid-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; border-bottom: 1px solid rgba(148, 163, 184, .23); padding: 8px 2px; font-size: 12px; }
+.hybrid-row span { color: #cbd5e1; }
+.hybrid-row button { margin-left: auto; }
+.hybrid-select { display: block; width: 100%; margin: 5px 0 11px; min-height: 36px; border: 1px solid #0d9488; border-radius: 6px; background: #071118; color: #ecfeff; padding: 5px 8px; }
+@media (max-width: 700px) { .mission-panel { top: auto; bottom: 150px; right: 5px; width: min(185px, 48vw); max-height: min(30vh, 175px); overflow-y: auto; pointer-events: auto; padding: 5px 7px; font-size: 9px; } .mission-panel strong { font-size: 10px; } }

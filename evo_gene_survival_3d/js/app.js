@@ -1,14 +1,6 @@
 /**
- * Main Game Controller (js/app.js) — Evo Gene Survival 3D V2
- * Implements all 5 steps of Prompt A:
- * 1. Combat Shapes (`hitCircle`, `hitCone`, `hitCapsule`), Windup Ground Telegraphs,
- *    Straight & Parabolic Projectiles, Ground Toxic Zones, Spore Traps, and True Multi-Frame Dash.
- * 2. Finite AI Pursuit State Machine (`wander/forage` -> `alert` (0.6s) -> `chase` -> `disengage` -> `recover` (20s),
- *    plus `panting` (3s) on stamina depletion and `flee` (8s) on HP < 30%), omnivore counter-attack only,
- *    and F3 debug overlay toggle.
- * 3. Multi-Species Rig & Skill Switching (`proto`, `venom`, `armor`) with muzzle offsets.
- * 4. 2-Step Reproduction Modal (Choose Offspring Species -> Choose 1 of 3 Decoded Mutations) & V2 Save.
- * 5. Tab 2 "Loài & Đột Biến", clear ground telegraphs, and overhead AI state icons.
+ * Open-world hybrid creature: mix donor body parts and equipped skills, timed
+ * hunting contracts, nest guardians and a new seed for every life.
  */
 (function () {
   const B = window.BALANCE_CONFIG;
@@ -50,14 +42,6 @@
       this.debugF3 = false;
       this.activeModalTab = "overview";
 
-      // 2-step reproduction modal state
-      this.reproState = {
-        step: 1,
-        chosenSpeciesId: null,
-        rolledMutations: [],
-        chosenMutationId: null,
-        discardMutationId: null,
-      };
 
       this.camlockEnabled = false;
       this.isPointerLocked = false;
@@ -66,9 +50,12 @@
       this.simTime = 0;
       this.initPlayerState();
       this.spawnAIFauna();
+      this.missions = new window.HybridMissions(this.evo);
+      this.missionUITimer = 0;
       this.bindEvents();
       this.resizeCanvas();
       this.updateAllUI();
+      this.renderMissionPanel();
       this.renderHomeModalSummary();
 
       if (this.evo.v1SkippedNotice) {
@@ -145,14 +132,67 @@
       this.creatures = [];
       const rng = this.world.rng;
       const templates = window.AI_SPECIES_TEMPLATES.filter((t) => t.enabled !== false);
+      this.world.nests.forEach((n, i) => {
+        n.isHome = i === 0;
+        n.owner = i === 0 ? 'Dòng lai của bạn' : ['Bọ cứng', 'Bọ cạp', 'Thú sừng'][i - 1];
+      });
 
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 28; i++) {
         const tpl = templates[i % templates.length];
         const angle = rng() * Math.PI * 2;
         const dist = 18 + rng() * (this.world.WORLD_RADIUS - 28);
         const x = Math.cos(angle) * dist;
         const z = Math.sin(angle) * dist;
         this.creatures.push(this.createAICreatureInstance(tpl, x, z, `ai_${i}`, rng));
+      }
+      const guards = ['armored_beetle', 'venom_stalker', 'horn_predator'].map(id => templates.find(t => t.speciesId === id));
+      for (let i = 1; i < this.world.nests.length; i++) {
+        const n = this.world.nests[i];
+        const tpl = guards[(i - 1) % guards.length];
+        const boss = this.createAICreatureInstance(tpl, n.x + 4, n.z + 2, `boss_${i}`, rng);
+        boss.isBoss = true; boss.name = `Thủ lĩnh ${tpl.name}`;
+        boss.maxHp = Math.round(boss.maxHp * 3.2); boss.hp = boss.maxHp;
+        boss.atk = Math.round(boss.atk * 1.5); boss.scale = Math.min(1.6, boss.scale * 1.36);
+        boss.diet = 'apex'; this.creatures.push(boss);
+        for (let j = 0; j < 2; j++) {
+          const guard = this.createAICreatureInstance(tpl, n.x - 3 + j * 4, n.z - 4, `guard_${i}_${j}`, rng);
+          guard.nestId = n.id; this.creatures.push(guard);
+        }
+      }
+      for (const [i, saved] of this.evo.savedSpecies.entries()) {
+        const angle = 1.2 + i * 2.1, r = 32 + i * 16;
+        let x = Math.cos(angle) * r, z = Math.sin(angle) * r;
+        for (let attempt = 0; attempt < 14 && this.world.getTerrainHeight(x, z) <= this.world.WATER_LEVEL + .4; attempt++) {
+          const a = angle + attempt * .36, d = r + attempt * 3;
+          x = Math.cos(a) * d; z = Math.sin(a) * d;
+        }
+        const nest = { id: `saved_nest_${i}`, x, z, y: this.world.getTerrainHeight(x, z), name: `Tổ ${saved.name}`, owner: saved.name, isHome: false };
+        this.world.nests.push(nest);
+        const usable = saved.skills.find(id => B.SKILLS[id] && !['flight', 'heal'].includes(B.SKILLS[id].shape));
+        const tpl = { ...guards[i % guards.length], speciesId: saved.id, rigSpeciesId: 'proto', name: saved.name, variants: { ...saved.variants, Weapon: 'Không Vũ Khí' }, specialSkillId: usable || null };
+        const boss = this.createAICreatureInstance(tpl, x + 4, z + 1, `boss_saved_${i}`, rng);
+        boss.isBoss = true; boss.name = `Thủ lĩnh ${saved.name}`;
+        boss.maxHp = Math.round(boss.maxHp * (3 + Math.min(2, saved.bossLevel * .15))); boss.hp = boss.maxHp;
+        boss.atk = Math.round(boss.atk * 1.5); boss.diet = 'apex'; boss.scale = Math.min(1.65, boss.scale * 1.3);
+        this.creatures.push(boss);
+        for (let j = 0; j < 2; j++) {
+          const kin = this.createAICreatureInstance(tpl, x - 3 + j * 3, z - 4, `saved_kin_${i}_${j}`, rng);
+          kin.nestId = nest.id; this.creatures.push(kin);
+        }
+      }
+      // Home creatures share the player's current body, and do not attack their kin.
+      const home = this.world.nests[0];
+      if (home) for (let i = 0; i < 2; i++) {
+        const tpl = { ...templates[0], name: 'Cùng dòng lai', rigSpeciesId: 'proto', variants: this.evo.getPlayerGroupBlockVariants(), diet: 'herbivore' };
+        const ally = this.createAICreatureInstance(tpl, home.x + 2 + i * 3, home.z - 3, `home_kin_${i}`, rng);
+        ally.isKin = true; ally.nestId = home.id; this.creatures.push(ally);
+      }
+      if (home) {
+        const tpl = { ...templates[0], name: 'Thủ lĩnh dòng lai', rigSpeciesId: 'proto', variants: this.evo.getPlayerGroupBlockVariants(), diet: 'herbivore' };
+        const boss = this.createAICreatureInstance(tpl, home.x - 4, home.z + 2, 'home_boss', rng);
+        boss.isKin = true; boss.isBoss = true; boss.nestId = home.id;
+        boss.maxHp *= 3; boss.hp = boss.maxHp; boss.scale *= 1.3;
+        this.creatures.push(boss);
       }
     }
 
@@ -486,7 +526,9 @@
         this.world.initWithSeed(this.evo.currentSeed);
         this.initPlayerState();
         this.spawnAIFauna();
+        this.missions = new window.HybridMissions(this.evo);
         this.updateAllUI();
+        this.renderMissionPanel();
         this.setMenu(null);
         this.pushToast(`Đã khởi tạo thế giới mới tại Seed: ${this.evo.currentSeed}`, "#2dd4bf");
       });
@@ -520,7 +562,7 @@
     // =========================================================================
 
     /**
-     * Slot 1: Basic Attack (Fixed by current species: proto_basic, venom_basic, armor_basic)
+     * Slot 1: a biological basic attack; its gene effect can be selected.
      */
     performBasicAttack() {
       if (this.openMenu || this.player.isDead || this.player.stunTimer > 0 || this.player.basicAttackCd > 0) return;
@@ -538,15 +580,14 @@
     }
 
     /**
-     * Slots 2, 3, 4: Fixed Active Skills by current species
+     * Slots 2, 3, 4: skills unlocked from donor body parts and equipped in profile.
      */
     useActiveSkillSlot(slotIdx) {
       if (this.openMenu || this.player.isDead || this.player.stunTimer > 0) return;
-      const sp = this.evo.getCurrentSpecies();
-      const skillId = sp.activeSkillIds[slotIdx];
+      const skillId = this.evo.equippedSkills[slotIdx];
       if (!skillId) {
         this.pushToast(
-          `Loài [${sp.name}] chưa có kỹ năng ở Ô ${slotIdx + 2}. Hãy thu đủ 3 mẫu gen và Sinh Sản để tiến hoá sang Bọ Cạp Độc hoặc Giáp Thú Sừng!`,
+          `Ô ${slotIdx + 2} chưa gắn kỹ năng. Hoàn thành nhiệm vụ săn rồi chọn trong Hồ sơ sinh vật.`,
           "#f59e0b"
         );
         return;
@@ -573,6 +614,11 @@
 
       this.player.stamina -= skillDef.staminaCost;
       this.player.skillCooldowns[skillId] = skillDef.cooldown;
+      if (skillDef.shape === 'flight') { this.toggleFlight(); this.updateAllUI(); return; }
+      if (skillDef.shape === 'heal') {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * .25));
+        this.pushToast('Tái sinh: hồi 25% HP'); this.updateAllUI(); return;
+      }
 
       const m = this.evo.getGrowthMetrics();
       this.queueSkillWithWindup(this.player, skillDef, m.baseAtk, m.bodyScale);
@@ -758,7 +804,7 @@
      * Applies damage and status effects (poison stacks, slow, root, stun, knockback, lifesteal, thorn reflect, AI patience bonus)
      */
     applyHitToTarget(attacker, target, rawDmg, skillDef, hitYaw) {
-      if (!target || target.isDead || target.hp <= 0) return;
+      if (!target || target.isDead || target.hp <= 0 || (attacker.isPlayer && target.isKin)) return;
 
       let finalDmg = rawDmg;
 
@@ -884,7 +930,7 @@
     }
 
     onAICreatureDamagedByPlayer(c) {
-      if (!c || c.hp <= 0) return;
+      if (!c || c.hp <= 0 || c.isKin) return;
       c.provokedByPlayer = true;
 
       if (c.hp / c.maxHp < B.AI_PURSUIT.lowHpFleeThreshold) {
@@ -933,6 +979,15 @@
 
       for (let i = this.creatures.length - 1; i >= 0; i--) {
         const c = this.creatures[i];
+        if (c.isKin) {
+          const nest = this.world.nests.find(n => n.id === c.nestId);
+          if (nest) {
+            const d = Math.hypot(c.x - nest.x, c.z - nest.z);
+            if (d > 9) { c.x += (nest.x - c.x) / d * Math.min(d - 9, dt * c.speed); c.z += (nest.z - c.z) / d * Math.min(d - 9, dt * c.speed); }
+          }
+          c.animName = 'Idle'; c.animFrame = (c.animFrame + dt * 8) % 12;
+          continue;
+        }
         if (!c) continue;
 
         // 1. Update Status Effects & Dash on AI creature
@@ -1058,6 +1113,10 @@
                 this.queueSkillWithWindup(c, sk, c.atk, c.scale);
                 usedSpecial = true;
               } else if (c.specialSkillId === "enemy_armor_charge" && distToPlayer >= 3.5 && distToPlayer <= sk.dashDistance) {
+                c.specialSkillCd = sk.cooldown;
+                this.queueSkillWithWindup(c, sk, c.atk, c.scale);
+                usedSpecial = true;
+              } else if (c.specialSkillId !== 'enemy_venom_spit' && c.specialSkillId !== 'enemy_armor_charge' && sk && distToPlayer <= (sk.maxRange || sk.range || sk.dashDistance || sk.baseRange || sk.radius || 7)) {
                 c.specialSkillCd = sk.cooldown;
                 this.queueSkillWithWindup(c, sk, c.atk, c.scale);
                 usedSpecial = true;
@@ -1255,7 +1314,7 @@
     }
 
     damageAICreature(c, amount) {
-      if (!c || c.hp <= 0) return;
+      if (!c || c.hp <= 0 || c.isKin) return;
       c.hp -= amount;
       if (c.hp <= 0) {
         this.onKillAICreature(c);
@@ -1271,6 +1330,8 @@
       const epGain = Math.round(c.epDrop * epMult);
 
       this.evo.currentLifeEP += epGain;
+      for (const reward of this.missions.advance(c.isBoss ? 'boss' : 'kill', c.isBoss ? 'boss' : c.speciesId)) this.pushToast(`Nhiệm vụ: ${reward}`, '#a3e635');
+      this.renderMissionPanel();
       this.player.hunger = Math.min(this.player.maxHunger, this.player.hunger + 30);
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 16);
 
@@ -1302,6 +1363,8 @@
         if (dist <= radius) {
           f.depletedUntil = now + 28;
           this.evo.currentLifeEP += f.epReward;
+          for (const reward of this.missions.advance('harvest', 'food')) this.pushToast(`Nhiệm vụ: ${reward}`, '#a3e635');
+          this.renderMissionPanel();
           this.player.hunger = Math.min(this.player.maxHunger, this.player.hunger + f.hungerRestore);
           this.player.hp = Math.min(this.player.maxHp, this.player.hp + 8);
 
@@ -1345,199 +1408,38 @@
     }
 
     // =========================================================================
-    // STEP 4: 2-STEP REPRODUCTION MODAL & DEATH TRANSITION
+    // Reproduction resets evolution; death retains 80% of evolution.
     // =========================================================================
 
     openReproductionModal() {
       if (this.openMenu || this.player.isDead) return;
-      const repState = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
-      if (!repState.canReproduce) {
-        this.pushToast(`Chưa đủ điều kiện Sinh Sản: Thiếu [${repState.missingText}]`, "#f59e0b");
-        return;
-      }
-
-      this.reproState = {
-        step: 1,
-        chosenSpeciesId: this.evo.speciesId,
-        rolledMutations: [],
-        chosenMutationId: null,
-        discardMutationId: null,
-      };
+      const state = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
+      if (!state.canReproduce) { this.pushToast(`Chưa thể sinh sản: ${state.missingText}`, '#f59e0b'); return; }
       this.renderReproductionModal();
-      this.setMenu("reproModal");
+      this.setMenu('reproModal');
     }
 
     renderReproductionModal() {
-      const container = document.getElementById("reproModalBody");
-      if (!container) return;
-
-      if (this.reproState.step === 1) {
-        const choices = this.evo.getOffspringSpeciesChoices();
-        container.innerHTML = `
-          <div class="repro-step-box">
-            <h4 style="margin:0 0 6px 0; color:#5eead4;">Bước 1 / 2: Chọn Loài Cho Thế Hệ Kế Tiếp (#${this.evo.generation + 1})</h4>
-            <p style="margin:0; font-size:12px; color:#cbd5e1;">
-              Chọn loài hiện tại hoặc tiến hoá sang loài mới nếu đã thu đủ <strong>3 mẫu gen nguồn</strong> trong đời này.
-              Khi đổi loài: giữ <strong>100% EP</strong> và tối đa <strong>3 đột biến bị động (portable)</strong>; bỏ skill & đột biến gắn loài cũ.
-            </p>
-            <div class="choice-grid">
-              ${choices
-                .map((c) => {
-                  const sp = c.species;
-                  const sel = this.reproState.chosenSpeciesId === sp.id;
-                  const srcName = sp.sourceGene ? window.GENE_SOURCES[sp.sourceGene]?.name : "Mặc định";
-                  return `
-                    <div class="choice-card ${sel ? "selected" : ""} ${c.canSelect ? "" : "disabled"}" data-choose-species="${sp.id}" data-can="${c.canSelect}">
-                      <div>
-                        <div style="font-size:15px; font-weight:800; color:#f8fafc; margin-bottom:4px;">
-                          ${sp.icon} ${sp.name}
-                          ${c.isCurrent ? `<span style="font-size:10px; background:#0d9488; padding:2px 6px; border-radius:99px; margin-left:4px;">Loài hiện tại</span>` : ""}
-                        </div>
-                        <div style="font-size:11.5px; color:#cbd5e1; margin-bottom:8px;">${sp.roleText}</div>
-                      </div>
-                      <div style="font-size:11px; color:${c.canSelect ? "#6ee7b7" : "#fda4af"}; font-weight:700;">
-                        ${
-                          c.isCurrent
-                            ? "✓ Luôn có thể duy trì loài hiện tại"
-                            : sp.sourceGene
-                            ? `${srcName}: ${c.curSamples}/${c.needSamples} mẫu (${c.canSelect ? "ĐỦ ĐIỀU KIỆN MỞ" : "Chưa đủ 3 mẫu"})`
-                            : "✓ Đã mở"
-                        }
-                      </div>
-                    </div>
-                  `;
-                })
-                .join("")}
-            </div>
-            <div style="display:flex; justify-content:flex-end; margin-top:14px;">
-              <button class="ui-btn btn-reproduce" id="btnReproNextStep">Tiếp Tục Sang Bước 2: Giải Mã Đột Biến ➔</button>
-            </div>
-          </div>
-        `;
-
-        container.querySelectorAll("[data-choose-species]").forEach((card) => {
-          card.addEventListener("click", () => {
-            if (card.getAttribute("data-can") !== "true") return;
-            this.reproState.chosenSpeciesId = card.getAttribute("data-choose-species");
-            this.renderReproductionModal();
-          });
-        });
-
-        document.getElementById("btnReproNextStep").addEventListener("click", () => {
-          this.reproState.step = 2;
-          this.reproState.rolledMutations = this.evo.roll3MutationsForOffspring(this.reproState.chosenSpeciesId);
-          this.reproState.chosenMutationId = this.reproState.rolledMutations[0]?.mutation.id || null;
-          this.renderReproductionModal();
-        });
-      } else {
-        // Step 2: Choose 1 of 3 mutations
-        const targetSp = window.SPECIES_CATALOG[this.reproState.chosenSpeciesId];
-        const isSwitching = this.reproState.chosenSpeciesId !== this.evo.speciesId;
-        const curMutIds = Object.keys(this.evo.inheritedMutations).filter((k) => this.evo.inheritedMutations[k] > 0);
-        const needDiscardChoice =
-          !isSwitching &&
-          curMutIds.length >= B.REPRODUCTION.maxMutationsSameSpecies &&
-          this.reproState.chosenMutationId &&
-          !this.evo.inheritedMutations[this.reproState.chosenMutationId];
-
-        container.innerHTML = `
-          <div class="repro-step-box">
-            <h4 style="margin:0 0 6px 0; color:#e9d5ff;">Bước 2 / 2: Giải Mã & Chọn 1 Trong 3 Đột Biến Di Truyền (${targetSp.icon} ${targetSp.name})</h4>
-            <p style="margin:0; font-size:12px; color:#cbd5e1;">
-              Dựa trên các mẫu gen thu thập trong đời này (≥ 2 mẫu mở đột biến tương ứng, bù ngẫu nhiên đột biến bị động chung nếu thiếu). Chọn trùng đột biến đã có sẽ <strong>tăng cấp (+1, tối đa Cấp 3)</strong>.
-            </p>
-            <div class="choice-grid">
-              ${this.reproState.rolledMutations
-                .map((item) => {
-                  const m = item.mutation;
-                  const sel = this.reproState.chosenMutationId === m.id;
-                  return `
-                    <div class="choice-card ${sel ? "selected" : ""}" data-choose-mut="${m.id}">
-                      <div>
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                          <span style="font-size:14px; font-weight:800; color:#f8fafc;">${m.icon} ${m.name}</span>
-                          <span style="font-size:11px; font-weight:700; color:#fde047;">
-                            ${item.currentLevel > 0 ? `Cấp ${item.currentLevel} → Cấp ${item.nextLevel}` : `Mới (Cấp 1)`}
-                          </span>
-                        </div>
-                        <div style="font-size:10px; color:${m.portable ? "#bef264" : "#38bdf8"}; font-weight:700; margin-bottom:6px;">
-                          ${m.portable ? "⚡ BỊ ĐỘNG MANG THEO MỌI LOÀI (Portable)" : `🎯 ĐỘT BIẾN RIÊNG LOÀI ${targetSp.name.toUpperCase()}`}
-                        </div>
-                        <div style="font-size:11.5px; color:#cbd5e1;">${m.desc(item.nextLevel)}</div>
-                      </div>
-                      <div style="margin-top:8px; font-size:10.5px; color:#94a3b8;">
-                        Nguồn: ${window.GENE_SOURCES[m.sourceGene]?.name || m.sourceGene} ${
-                          item.fromSamples ? "(Đạt ≥ 2 mẫu)" : "(Đột biến thích nghi ngẫu nhiên)"
-                        }
-                      </div>
-                    </div>
-                  `;
-                })
-                .join("")}
-            </div>
-
-            ${
-              needDiscardChoice
-                ? `<div style="margin-top:12px; padding:10px; background:rgba(244,63,94,0.16); border:1px solid rgba(244,63,94,0.4); border-radius:8px; font-size:12px;">
-                    <strong>Đã đạt trần 5 đột biến cùng loài!</strong> Chọn 1 đột biến cũ để thay thế:
-                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
-                      ${curMutIds
-                        .map((mid) => {
-                          const md = window.MUTATION_CATALOG[mid];
-                          const dSel = (this.reproState.discardMutationId || curMutIds[0]) === mid;
-                          return `<button class="ui-btn" style="border-color:${dSel ? "#f43f5e" : ""}; background:${
-                            dSel ? "rgba(225,29,72,0.4)" : ""
-                          };" data-discard-mut="${mid}">Bỏ ${md.name} (Cấp ${this.evo.inheritedMutations[mid]})</button>`;
-                        })
-                        .join("")}
-                    </div>
-                  </div>`
-                : ""
-            }
-
-            <div style="display:flex; justify-content:space-between; margin-top:14px;">
-              <button class="ui-btn" id="btnReproBackStep">⬅ Quay Lại Bước 1</button>
-              <button class="ui-btn btn-reproduce" id="btnReproConfirm">🪺 Xác Nhận Sinh Sản & Bắt Đầu Thế Hệ #${this.evo.generation + 1}</button>
-            </div>
-          </div>
-        `;
-
-        container.querySelectorAll("[data-choose-mut]").forEach((card) => {
-          card.addEventListener("click", () => {
-            this.reproState.chosenMutationId = card.getAttribute("data-choose-mut");
-            this.renderReproductionModal();
-          });
-        });
-
-        container.querySelectorAll("[data-discard-mut]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            this.reproState.discardMutationId = btn.getAttribute("data-discard-mut");
-            this.renderReproductionModal();
-          });
-        });
-
-        document.getElementById("btnReproBackStep").addEventListener("click", () => {
-          this.reproState.step = 1;
-          this.renderReproductionModal();
-        });
-
-        document.getElementById("btnReproConfirm").addEventListener("click", () => {
-          const res = this.evo.completeReproduction(
-            this.reproState.chosenSpeciesId,
-            this.reproState.chosenMutationId,
-            this.reproState.discardMutationId
-          );
-          this.setMenu(null);
-          this.world.initWithSeed(res.newSeed);
-          this.initPlayerState();
-          this.spawnAIFauna();
-          this.updateAllUI();
-          this.pushToast(
-            `SINH SẢN THÀNH CÔNG! Thế hệ #${res.generation} — Loài [${res.speciesName}] tại Seed [${res.newSeed}] | Kế thừa 100% EP (${res.epInherited} EP) & nhận [${res.chosenMutName}]!`,
-            "#2dd4bf"
-          );
-        });
-      }
+      const body = document.getElementById('reproModalBody');
+      const active = this.evo.equippedSkills.filter(Boolean).length;
+      body.innerHTML = `<div class="info-box">
+        <h4>Sinh sản cá thể lai của bạn</h4>
+        <p>Thế hệ mới ở seed mới. EP hiện tại ${this.evo.getTotalEP()} về 0.
+        Giữ nguyên bộ phận, nhánh gen và điểm gen; mỗi lần sinh sản cộng chỉ số gốc (tối đa 50%).</p>
+        <p>${active >= 2 ? `Có ${active} kỹ năng chủ động: dòng lai này được lưu thành loài mới. Chỉ giữ 3 loài gần nhất.` : `Mới có ${active}/2 kỹ năng chủ động: sinh sản vẫn được nhưng đời này chưa lưu thành loài mới.`}</p>
+        <button id="btnConfirmHybridBreed" class="ui-btn btn-reproduce">Xác nhận sinh sản</button>
+      </div>`;
+      document.getElementById('btnConfirmHybridBreed').addEventListener('click', () => {
+        const state = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
+        if (!state.canReproduce) { this.setMenu(null); this.pushToast(`Chưa thể sinh sản: ${state.missingText}`); return; }
+        const result = this.evo.breedHybrid();
+        this.setMenu(null);
+        this.world.initWithSeed(result.newSeed);
+        this.initPlayerState(); this.spawnAIFauna();
+        this.missions = new window.HybridMissions(this.evo);
+        this.updateAllUI(); this.renderMissionPanel();
+        this.pushToast(`Thế hệ #${result.generation}: EP về 0, chỉ số sinh sản +${result.newBonus}%. ${result.archived ? 'Giống lai đã được lưu và tạo tổ.' : 'Chưa lưu loài: cần 2 kỹ năng chủ động.'}`, '#2dd4bf');
+      });
     }
 
     handlePlayerDeath(causeText) {
@@ -1547,6 +1449,8 @@
       this.player.animFrame = 0;
 
       const res = this.evo.triggerDeathTransition();
+      this.missions = new window.HybridMissions(this.evo);
+      this.renderMissionPanel();
       this.pushToast(
         `Tử vong (${causeText})! Mất 20% EP (-${res.epLost} EP) & mất ${res.lostSamplesCount} mẫu gen chưa giải mã. Giữ 80% EP (${res.epInherited} EP), loài [${this.evo.getCurrentSpecies().name}] & ${res.keptMutCount} đột biến đã truyền!`,
         "#f43f5e"
@@ -1562,7 +1466,9 @@
       this.world.initWithSeed(this.evo.currentSeed);
       this.initPlayerState();
       this.spawnAIFauna();
+      this.missions = new window.HybridMissions(this.evo);
       this.updateAllUI();
+      this.renderMissionPanel();
       this.pushToast("Đã khởi tạo lại toàn bộ dòng giống về Thế hệ #1 (Nguyên Thuỷ)!", "#38bdf8");
     }
 
@@ -1572,6 +1478,12 @@
 
     update(dt) {
       this.simTime += dt;
+      this.missionUITimer += dt;
+      if (this.missionUITimer >= 1) {
+        this.missionUITimer = 0;
+        if (this.missions.tick(Date.now())) this.pushToast('Nhiệm vụ hết hạn đã mất; nhận nhiệm vụ mới.', '#f59e0b');
+        this.renderMissionPanel();
+      }
 
       // Weather rotation
       this.world.weatherTimer += dt;
@@ -2360,7 +2272,7 @@
 
       ctx.font = "bold 11px Segoe UI, sans-serif";
       ctx.fillStyle = c.diet === "herbivore" ? "#86efac" : c.diet === "apex" ? "#fda4af" : "#fde047";
-      ctx.fillText(c.name, bodyProj.sx, headY - 9);
+      ctx.fillText(c.isBoss ? `👑 ${c.name}` : c.isKin ? `🪺 ${c.name}` : c.name, bodyProj.sx, headY - 9);
 
       const bw = 48;
       const bh = 5;
@@ -2429,7 +2341,7 @@
       }
 
       this.animator.renderCreature(ctx, {
-        speciesId: this.evo.speciesId,
+        speciesId: 'proto',
         dir,
         animName: this.player.animName,
         frame: this.player.animFrame,
@@ -2497,7 +2409,7 @@
         ctx.font = "bold 11px Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.fillStyle = ready ? "#5eead4" : "#cbd5e1";
-        ctx.fillText(ready ? "🪺 Tổ Sinh Sản (Đủ điều kiện!)" : "🪺 Tổ Sinh Sản (Bán kính 6m)", proj.sx, proj.sy - r * 0.9);
+        ctx.fillText(n.isHome ? (ready ? '🪺 Tổ dòng lai (sẵn sàng)' : '🪺 Nhà dòng lai của bạn') : `🪺 Tổ ${n.owner || 'loài khác'} (có thủ lĩnh)`, proj.sx, proj.sy - r * 0.9);
       }
       ctx.restore();
     }
@@ -2810,8 +2722,26 @@
     // STEP 5: HUD, ACTION SLOTS & MODAL TABS ("Loài & Đột Biến")
     // =========================================================================
 
+    renderMissionPanel() {
+      const panel = document.getElementById('missionPanel');
+      if (!panel || !this.missions) return;
+      const now = Date.now();
+      const till = Math.max(0, Math.ceil((this.missions.nextRefreshAt - now) / 1000));
+      panel.replaceChildren();
+      const title = document.createElement('strong');
+      title.textContent = `Nhiệm vụ gen • đổi sau ${Math.floor(till / 60)}:${String(till % 60).padStart(2, '0')}`;
+      panel.appendChild(title);
+      for (const q of this.missions.board) {
+        const line = document.createElement('div');
+        line.className = 'mission-line' + (q.done ? ' done' : '');
+        const seconds = Math.max(0, Math.ceil((q.expiresAt - now) / 1000));
+        line.textContent = `${q.rarity.toUpperCase()} • ${q.name} ${q.done ? '✓' : `${q.progress}/${q.targetCount}`} • ${Math.ceil(seconds / 60)} phút • +${q.gp} gen`;
+        panel.appendChild(line);
+      }
+    }
+
     updateHUDRealtime() {
-      document.getElementById("btnFlight").textContent = this.player.isFlying ? "Hạ cánh [F]" : "Bay [F]";
+      document.getElementById("btnFlight").textContent = this.player.isFlying ? "Hạ cánh [F]" : "Bay [F] (cần gen cánh)";
       const b = this.world.getBiomeData(this.player.x, this.player.z).dominant;
       const w = this.world.getCurrentWeather();
       const sp = this.evo.getCurrentSpecies();
@@ -2838,7 +2768,7 @@
       }
 
       for (let i = 0; i < 3; i++) {
-        const skId = sp.activeSkillIds[i];
+        const skId = this.evo.equippedSkills[i];
         const ov = document.getElementById(`cdSlotSkill${i}`);
         const cd = skId ? this.player.skillCooldowns[skId] || 0 : 0;
         if (cd > 0.05) {
@@ -2854,7 +2784,7 @@
       const btnRep = document.getElementById("btnReproduce");
       btnRep.disabled = !rep.canReproduce;
       btnRep.textContent = rep.canReproduce
-        ? "🪺 Sinh Sản (Đủ điều kiện — Mở 2 Bước!)"
+        ? "🪺 Sinh sản tại tổ nhà (sẵn sàng)"
         : `🪺 Sinh Sản (${rep.missingText})`;
     }
 
@@ -2863,7 +2793,7 @@
       const passives = this.evo.getPassiveBonuses();
       const sp = this.evo.getCurrentSpecies();
 
-      document.getElementById("hudGenBadge").textContent = `Thế hệ #${this.evo.generation} • ${sp.icon} ${sp.name}`;
+      document.getElementById("hudGenBadge").textContent = `Thế hệ #${this.evo.generation} • ${sp.icon} ${sp.name} • Sinh sản ${this.evo.reproductionCount}`;
       document.getElementById("hudStageBadge").textContent = `Cấp ${m.stage} (${m.bodyScale}x)`;
 
       const regEl = document.getElementById("hudRegressionPill");
@@ -2876,7 +2806,7 @@
         regEl.style.display = "inline-block";
         regEl.style.background = "rgba(16, 185, 129, 0.22)";
         regEl.style.color = "#6ee7b7";
-        regEl.textContent = `Sinh sản: Kế thừa 100% EP (${this.evo.inheritedEP} EP) & Đột Biến`;
+        regEl.textContent = `Sinh sản: EP về 0; +${m.reproductionBonusPct}% HP/ATK; giữ gen và bộ phận`;
       } else {
         regEl.style.display = "none";
       }
@@ -2884,13 +2814,8 @@
       document.getElementById("hudEvoText").textContent = `Đời này: ${this.evo.currentLifeEP}/200 EP (Tổng: ${m.totalEP} EP)`;
       document.getElementById("hudEvoFill").style.width = `${Math.min(100, (this.evo.currentLifeEP / 200) * 100)}%`;
 
-      const sPoison = this.evo.samples.gene_poison || 0;
-      const sCarapace = this.evo.samples.gene_carapace || 0;
-      const sPred = this.evo.samples.gene_predator || 0;
-      const sBio = this.evo.samples.gene_biolum || 0;
-      const totalSamples = sPoison + sCarapace + sPred + sBio;
-      document.getElementById("hudGeneText").textContent = `☣️${sPoison}/3 🛡️${sCarapace}/3 ⚔️${sPred} ✨${sBio}`;
-      document.getElementById("hudGeneFill").style.width = `${Math.min(100, (totalSamples / 6) * 100)}%`;
+      document.getElementById("hudGeneText").textContent = `Điểm gen: ${this.evo.genePoints} • Bộ phận: ${this.evo.unlockedParts.length}`;
+      document.getElementById("hudGeneFill").style.width = `${Math.min(100, (this.evo.genePoints / 12) * 100)}%`;
 
       document.getElementById("hudSeedLine").textContent = `Seed: ${this.evo.currentSeed}`;
 
@@ -2901,7 +2826,7 @@
         const span = document.createElement("span");
         span.style.fontSize = "10px";
         span.style.color = "#94a3b8";
-        span.textContent = "Đột biến đã truyền: Chưa có (Thu mẫu gen & Sinh Sản ở Tổ để giải mã đột biến)";
+        span.textContent = "Chưa nâng gen. Săn loài khác, hoàn thành nhiệm vụ rồi mở nhánh trong Hồ sơ.";
         pStrip.appendChild(span);
       } else {
         for (const p of passives.activePassives) {
@@ -2912,7 +2837,7 @@
         }
       }
 
-      // Update Basic Attack Slot 1 + Fixed Species Active Skill Slots 2/3/4
+      // Basic attack and three player-equipped active slots.
       const basicDef = this.evo.getEffectiveSkillParams(sp.basicSkillId);
       if (basicDef) {
         const bBtn = document.getElementById("btnSlotBasic");
@@ -2923,7 +2848,7 @@
 
       for (let i = 0; i < 3; i++) {
         const btn = document.getElementById(`btnSlotSkill${i}`);
-        const skId = sp.activeSkillIds[i];
+        const skId = this.evo.equippedSkills[i];
         const skDef = skId ? this.evo.getEffectiveSkillParams(skId) : null;
         const iconEl = btn.querySelector(".slot-icon");
         const nameEl = btn.querySelector(".slot-name");
@@ -2937,7 +2862,7 @@
           btn.classList.add("slot-empty");
           iconEl.textContent = "🔒";
           nameEl.textContent = `Chưa tiến hoá`;
-          btn.title = "Sinh sản và chọn loài Bọ Cạp Độc hoặc Giáp Thú Sừng để mở bộ kỹ năng loài!";
+          btn.title = "Săn loài khác, hoàn thành nhiệm vụ và gắn kỹ năng tại Hồ sơ.";
         }
       }
 
@@ -3039,6 +2964,10 @@
 
     toggleFlight() {
       const p = this.player;
+      if (!this.evo.equippedSkills.includes('hybrid_flight') || !this.evo.equippedParts.Wings) {
+        this.pushToast('Cần trang bị cánh và gắn kỹ năng Bay vào một trong ba ô.');
+        return;
+      }
       if (this.openMenu || p.isDead || p.stunTimer > 0) return;
       if (!p.isFlying && (p.rootTimer > 0 || p.stamina < 8)) return;
       p.isFlying = !p.isFlying;
@@ -3051,178 +2980,74 @@
       const sp = this.evo.getCurrentSpecies();
       const rep = this.evo.evaluateReproductionState(this.player, this.world.nests, this.simTime);
 
-      if (this.activeModalTab === "overview") {
-        body.innerHTML = `
-          <div class="grid-2col">
-            <div class="info-box">
-              <h4>1. Tiến Trình Tiến Hoá & Điều Kiện Sinh Sản</h4>
-              <div class="stat-grid">
-                <div class="stat-item"><span>Thế hệ hiện tại:</span><span class="stat-val">#${this.evo.generation}</span></div>
-                <div class="stat-item"><span>Loài hiện tại:</span><span class="stat-val">${sp.icon} ${sp.name}</span></div>
-                <div class="stat-item"><span>Giai đoạn cơ thể:</span><span class="stat-val">Cấp ${m.stage} (${m.bodyScale}x / 1.65x)</span></div>
-                <div class="stat-item"><span>Tổng Điểm Tiến Hoá:</span><span class="stat-val">${m.totalEP} EP</span></div>
-                <div class="stat-item"><span>EP Đời này (Cần ≥200):</span><span class="stat-val" style="color:${rep.epOk ? "#6ee7b7" : "#fde047"}">${this.evo.currentLifeEP} / 200 EP</span></div>
-                <div class="stat-item"><span>Độ no (Cần ≥60%):</span><span class="stat-val" style="color:${rep.hungerOk ? "#6ee7b7" : "#fde047"}">${Math.floor(this.player.hunger)}% / 60%</span></div>
-                <div class="stat-item"><span>Khoảng cách Tổ (≤6m):</span><span class="stat-val" style="color:${rep.nestOk ? "#6ee7b7" : "#fde047"}">${rep.minNestDist.toFixed(1)}m</span></div>
-                <div class="stat-item"><span>An toàn (5s không bị đánh):</span><span class="stat-val" style="color:${rep.combatOk ? "#6ee7b7" : "#fda4af"}">${rep.combatOk ? "Đạt" : "Đang giao tranh"}</span></div>
-              </div>
-              <div style="margin-top:10px; font-size:11.5px; color:#cbd5e1; line-height:1.45;">
-                <strong>Trạng thái chuyển giao:</strong> ${this.evo.lastTransitionReason}
-              </div>
+      if (this.activeModalTab === 'overview') {
+        const skillOptions = this.evo.getAvailableSkillIds();
+        body.innerHTML = `<div class="grid-2col">
+          <div class="info-box"><h4>Cá thể lai đời ${this.evo.generation}</h4>
+            <div class="stat-grid">
+              <div class="stat-item"><span>EP đời này:</span><span class="stat-val">${this.evo.currentLifeEP}/${B.REPRODUCTION.minLifeEP}</span></div>
+              <div class="stat-item"><span>HP / ATK:</span><span class="stat-val">${m.maxHp} / ${m.baseAtk}</span></div>
+              <div class="stat-item"><span>Kích thước:</span><span class="stat-val">${m.bodyScale}x</span></div>
+              <div class="stat-item"><span>Đã sinh sản:</span><span class="stat-val">${this.evo.reproductionCount} lần (+${m.reproductionBonusPct}% HP/ATK)</span></div>
+              <div class="stat-item"><span>Điểm gen:</span><span class="stat-val">${this.evo.genePoints}</span></div>
+              <div class="stat-item"><span>Tổ nhà:</span><span class="stat-val">${rep.nestOk ? 'Đã ở gần' : 'Cách ' + rep.minNestDist.toFixed(0) + 'm'}</span></div>
             </div>
-
-            <div class="info-box">
-              <h4>2. Bộ Kỹ Năng Loài [${sp.name}] & Chỉ Số Chiến Đấu</h4>
-              <div class="stat-grid">
-                <div class="stat-item"><span>Sinh lực (HP):</span><span class="stat-val">${Math.round(this.player.hp)} / ${m.maxHp}</span></div>
-                <div class="stat-item"><span>Sát thương gốc (ATK):</span><span class="stat-val">${m.baseAtk}</span></div>
-                <div class="stat-item"><span>Kháng Độc:</span><span class="stat-val" style="color:#bef264">${passives.poisonResistPct}%</span></div>
-                <div class="stat-item"><span>Giảm sát thương vật lý:</span><span class="stat-val">${passives.physDamageReductionPct}%</span></div>
-              </div>
-              <div style="margin-top:10px;">
-                ${[sp.basicSkillId, ...sp.activeSkillIds]
-                  .map((skId, idx) => {
-                    if (!skId) {
-                      return `<div style="font-size:11.5px; color:#94a3b8; padding:4px 0;">• <strong>Ô ${idx + 1}:</strong> Chưa mở (Cần tiến hoá lên Bọ Cạp Độc hoặc Giáp Thú Sừng khi Sinh Sản)</div>`;
-                    }
-                    const sk = this.evo.getEffectiveSkillParams(skId);
-                    return `<div style="font-size:11.5px; color:#e2e8f0; padding:4px 0; border-bottom:1px dashed rgba(148,163,184,0.15);">
-                      <strong>Ô ${idx + 1} — ${sk.icon} ${sk.name}</strong> (Hồi ${sk.cooldown}s, Windup ${sk.windup}s): <span style="color:#cbd5e1;">${sk.desc}</span>
-                    </div>`;
-                  })
-                  .join("")}
-              </div>
-            </div>
+            <p>${this.evo.lastTransitionReason}</p>
+            <h4>Kỹ năng bị động tự hoạt động</h4>
+            <p>${passives.activePassives.map(p => p.icon + ' ' + p.name).join(' • ') || 'Chưa nâng nhánh gen nào'}</p>
           </div>
-        `;
-      } else if (this.activeModalTab === "genes") {
-        // Step 5: Tab 2 changed to "Loài & Đột Biến"
-        const sPoison = this.evo.samples.gene_poison || 0;
-        const sCarapace = this.evo.samples.gene_carapace || 0;
-        const sPred = this.evo.samples.gene_predator || 0;
-        const sBio = this.evo.samples.gene_biolum || 0;
-
-        body.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; background:rgba(13,148,136,0.18); padding:10px 12px; border-radius:10px; border:1px solid rgba(45,212,191,0.38);">
-            <div>
-              <strong style="color:#5eead4; font-size:13.5px;">Mẫu Gen Thu Thập Trong Đời Này (Chưa Giải Mã):</strong>
-              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
-                <span class="sample-pill" style="color:#a3e635;">☣️ Độc Tố: ${sPoison}/3 (Mở Bọ Cạp Độc)</span>
-                <span class="sample-pill" style="color:#f59e0b;">🛡️ Giáp Sừng: ${sCarapace}/3 (Mở Giáp Thú Sừng)</span>
-                <span class="sample-pill" style="color:#fb7185;">⚔️ Nanh Sừng: ${sPred}/2 (Mở Hấp Huyết / Sừng Tinh Thể)</span>
-                <span class="sample-pill" style="color:#34d399;">✨ Quang Sinh: ${sBio}/2 (Mở Trao Đổi Chất)</span>
-              </div>
-            </div>
-            <div style="display:flex; gap:6px;">
-              <button class="ui-btn btn-gene" id="btnQuickTestReadyRepro">⚡ Đủ Điều Kiện Sinh Sản & +3 Mẫu Gen (Test Nhanh)</button>
-            </div>
+          <div class="info-box"><h4>4 ô hành động: 1 đánh thường + 3 kỹ năng chủ động</h4>
+            <label>Hiệu ứng đánh thường
+              <select id="selectBasicEffect" class="hybrid-select">
+                <option value="none">Vuốt thường</option>
+                ${this.evo.unlockedParts.includes('scorpion_head') ? '<option value="poison">Vuốt gây độc</option>' : ''}
+              </select>
+            </label>
+            ${[0,1,2].map(i => `<label>Ô chủ động ${i+2}
+              <select class="hybrid-select" data-active-slot="${i}">
+                <option value="">Để trống</option>
+                ${skillOptions.map(id => `<option value="${id}" ${this.evo.equippedSkills[i] === id ? 'selected' : ''}>${B.SKILLS[id].icon} ${B.SKILLS[id].name}</option>`).join('')}
+              </select></label>`).join('')}
+            <p>Muốn lưu thành loài mới khi sinh sản, gắn ít nhất 2 kỹ năng chủ động.</p>
           </div>
-
-          <div class="grid-2col">
-            <div class="info-box">
-              <h4>1. Cây Tiến Hoá Loài (Chỉ Đổi Loài Khi Sinh Sản)</h4>
-              <div class="species-tree-wrap">
-                ${["proto", "venom", "armor"]
-                  .map((sid) => {
-                    const sDef = window.SPECIES_CATALOG[sid];
-                    const isCur = this.evo.speciesId === sid;
-                    const curSamples = sDef.sourceGene ? this.evo.samples[sDef.sourceGene] || 0 : 0;
-                    const unlocked = isCur || (sDef.sourceGene && curSamples >= sDef.unlockSamples);
-                    return `
-                      <div class="species-node ${isCur ? "active-species" : ""}">
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                          <strong style="font-size:14px; color:#f8fafc;">${sDef.icon} ${sDef.name}</strong>
-                          <span style="font-size:11px; font-weight:700; color:${isCur ? "#5eead4" : unlocked ? "#bef264" : "#94a3b8"};">
-                            ${
-                              isCur
-                                ? "✓ ĐANG ĐIỀU KHIỂN"
-                                : sid === "proto"
-                                ? "Đã vượt qua (Không quay lại)"
-                                : `Mẫu mở loài: ${curSamples}/${sDef.unlockSamples} (${unlocked ? "Sẵn sàng khi Sinh Sản" : "Đang khóa"})`
-                            }
-                          </span>
-                        </div>
-                        <div style="font-size:11.5px; color:#cbd5e1; margin-top:4px;">${sDef.roleText}</div>
-                      </div>
-                    `;
-                  })
-                  .join("")}
-              </div>
-            </div>
-
-            <div class="info-box">
-              <h4>2. Đột Biến Đã Truyền (${passives.activePassives.length}) & Lịch Sử Thế Hệ</h4>
-              <div style="margin-bottom:12px;">
-                ${
-                  passives.activePassives.length === 0
-                    ? `<div style="font-size:11.5px; color:#94a3b8;">Chưa có đột biến di truyền nào. Khi Sinh Sản, bạn sẽ được chọn 1 trong 3 đột biến giải mã từ mẫu gen đã thu.</div>`
-                    : passives.activePassives
-                        .map(
-                          (p) => `
-                          <div style="padding:7px 9px; background:rgba(15,23,42,0.85); border:1px solid rgba(132,204,22,0.4); border-radius:8px; margin-bottom:6px; font-size:11.5px;">
-                            <div style="display:flex; justify-content:space-between; font-weight:700; color:#bef264;">
-                              <span>${p.icon} ${p.name}</span>
-                              <span>${p.portable ? "Mang theo mọi loài" : "Gắn riêng loài"}</span>
-                            </div>
-                            <div style="color:#cbd5e1; margin-top:2px;">${p.detail}</div>
-                          </div>
-                        `
-                        )
-                        .join("")
-                }
-              </div>
-
-              <h4>Lịch Sử Dòng Giống</h4>
-              <div style="max-height:160px; overflow-y:auto; font-size:11.5px;">
-                ${
-                  this.evo.generationHistory.length === 0
-                    ? `<div style="color:#94a3b8;">Chưa có lịch sử chuyển giao thế hệ.</div>`
-                    : this.evo.generationHistory
-                        .map(
-                          (h) => `
-                          <div style="padding:6px 0; border-bottom:1px dashed rgba(148,163,184,0.2);">
-                            <strong>Thế hệ #${h.generation}</strong> (${h.seed}) — <span style="color:${
-                            h.epLost > 0 ? "#fda4af" : "#6ee7b7"
-                          }">${h.outcome}</span><br/>
-                            <span style="color:#cbd5e1;">EP: ${h.epBefore} → ${h.epInherited} | Đột biến: ${h.chosenMutation || "-"}</span>
-                          </div>
-                        `
-                        )
-                        .join("")
-                }
-              </div>
-            </div>
+        </div>`;
+        const basicSelect = body.querySelector('#selectBasicEffect');
+        basicSelect.value = this.evo.basicEffect;
+        basicSelect.addEventListener('change', () => { this.evo.basicEffect = basicSelect.value; this.evo.saveToStorage(); this.updateAllUI(); });
+        body.querySelectorAll('[data-active-slot]').forEach(sel => sel.addEventListener('change', () => {
+          this.evo.equipSkill(Number(sel.dataset.activeSlot), sel.value || null);
+          this.updateAllUI(); this.renderModalContent();
+        }));
+      } else if (this.activeModalTab === 'genes') {
+        const parts = window.HYBRID_PARTS;
+        body.innerHTML = `<div class="grid-2col">
+          <div class="info-box"><h4>Săn loài khác để mở bộ phận</h4>
+            <p>Mỗi bộ phận được mở bằng nhiệm vụ săn. Gắn bộ phận để thay hình dạng; kỹ năng từ bộ phận có thể gán vào ba ô.</p>
+            ${Object.entries(parts).map(([id, part]) => `<div class="hybrid-row">
+              <strong>${part.icon} ${part.name}</strong><span>Nguồn: ${part.source}</span>
+              <span>${part.skills.map(sk => B.SKILLS[sk]?.name || sk).join(', ')}</span>
+              ${this.evo.unlockedParts.includes(id) ? `<button class="ui-btn" data-equip-part="${id}" ${this.evo.equippedParts[part.group] === id ? 'disabled' : ''}>${this.evo.equippedParts[part.group] === id ? 'Đang gắn' : 'Gắn bộ phận'}</button>` : '<span>Chưa mở: hoàn thành nhiệm vụ tương ứng</span>'}
+            </div>`).join('')}
           </div>
-        `;
-
-        const btnQuick = document.getElementById("btnQuickTestReadyRepro");
-        if (btnQuick) {
-          btnQuick.addEventListener("click", () => {
-            this.evo.currentLifeEP = Math.max(220, this.evo.currentLifeEP + 200);
-            this.evo.samples.gene_poison += 3;
-            this.evo.samples.gene_carapace += 3;
-            this.evo.samples.gene_predator += 2;
-            this.evo.samples.gene_biolum += 2;
-            this.player.hunger = 100;
-            this.player.lastDamagedAt = -999;
-            if (this.world.nests[0]) {
-              this.player.x = this.world.nests[0].x + 1.5;
-              this.player.z = this.world.nests[0].z + 1.5;
-              this.player.y = this.world.getTerrainHeight(this.player.x, this.player.z);
-      const waterDepth = this.world.getWaterDepth(this.player.x, this.player.z);
-      this.player.inWater = waterDepth > 0.05 && this.player.flightAltitude < 0.4;
-      if (this.camlockEnabled && !this.player.dashState) {
-        this.player.facingYaw = this.camera.yaw;
-      }
-            }
-            this.evo.saveToStorage();
-            this.updateAllUI();
-            this.pushToast(
-              "Đã cấp đủ 220 EP, 100% Đói, +3 Mẫu Gen mỗi loại và dịch chuyển tới Tổ Sinh Sản! Bấm [Sinh Sản] để thử ngay.",
-              "#2dd4bf"
-            );
-          });
-        }
+          <div class="info-box"><h4>Nâng nhánh gen bằng điểm gen</h4>
+            <p>Điểm gen và nhánh đã nâng được giữ sau khi chết hoặc sinh sản.</p>
+            ${Object.entries(window.MUTATION_CATALOG).map(([id, gene]) => {
+              const level = this.evo.getMutationLevel(id), cost = 2 + level * 2;
+              return `<div class="hybrid-row"><strong>${gene.icon} ${gene.name}: ${level}/${gene.maxLevel}</strong>
+                <span>${gene.desc(Math.min(gene.maxLevel, level + 1))}</span>
+                <button class="ui-btn btn-gene" data-upgrade-gene="${id}" ${level >= gene.maxLevel ? 'disabled' : ''}>Nâng cấp (${cost} điểm gen)</button></div>`;
+            }).join('')}
+            <h4>Giống lai đã tạo (${this.evo.savedSpecies.length}/3)</h4>
+            <p>${this.evo.savedSpecies.map(s => s.name + ' (' + s.skills.length + ' skill)').join(' • ') || 'Chưa có. Cần 2 kỹ năng chủ động trước khi sinh sản.'}</p>
+          </div>
+        </div>`;
+        body.querySelectorAll('[data-equip-part]').forEach(btn => btn.addEventListener('click', () => {
+          if (this.evo.equipPart(btn.dataset.equipPart)) { this.updateAllUI(); this.renderModalContent(); }
+        }));
+        body.querySelectorAll('[data-upgrade-gene]').forEach(btn => btn.addEventListener('click', () => {
+          if (!this.evo.upgradeGene(btn.dataset.upgradeGene)) this.pushToast('Cần mở bộ phận nguồn và đủ điểm gen; hoặc đã đạt cấp tối đa.');
+          else { this.syncPlayerStatsWithGrowth(); this.updateAllUI(); this.renderModalContent(); }
+        }));
       } else if (this.activeModalTab === "studio") {
         body.innerHTML = `
           <div class="grid-2col">

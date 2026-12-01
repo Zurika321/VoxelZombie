@@ -1,4 +1,15 @@
-# CHANGELOG — Evo Gene Survival 3D (Nâng Cấp Lối Chơi & Đa Loài V2)
+# CHANGELOG — Evo Gene Survival 3D
+
+## Bản dòng lai gen
+
+- Thêm `js/hybrid_system.js`: cá thể chính dùng rig proto và phối đầu/thân/cánh từ bộ phận mở bằng nhiệm vụ săn. Bộ nhiệm vụ luôn có ba ô, làm mới mỗi 5 phút; hiếm/sử thi có hạn 10/15 phút.
+- Săn bọ cứng, bọ cạp, thú sừng, sinh vật bay và loài nhỏ khác để nhận bộ phận và điểm gen. Mở 7 bộ phận, tự gắn tối đa 3 kỹ năng chủ động, chọn hiệu ứng đánh thường; thêm các đòn Bay, Lao cánh, Tái sinh, Gầm đẩy lùi, Bào tử bùng nổ và Lao nhanh.
+- Thêm tổ nhà có cư dân và thủ lĩnh đồng tộc. Các tổ loài khác có thủ lĩnh và cư dân. Giống lai của player có ít nhất 2 kỹ năng chủ động sẽ được lưu; tối đa 3 giống lai gần nhất sinh tổ, cư dân và thủ lĩnh ở đời sau.
+- Sinh sản không chọn loài: EP về 0, mỗi lần sinh sản tăng 3,5% HP/ATK đến tối đa 50%; giữ gen, bộ phận và kỹ năng. Chết vẫn giữ 80% EP và toàn bộ điểm gen; mỗi đời sinh seed mới.
+- Bổ sung biến thể `Không Vũ Khí` trong GroupBlock `Weapon` của nhân vật gốc và dữ liệu JSON nhập lại Studio, không thay ID block/bone. Player và enemy đều ẩn vật cầm tay.
+- Cập nhật `index.html`, `css/style.css`, `js/app.js`, dữ liệu mẫu và hướng dẫn. Thêm `tests/hybrid_logic.js` và `tests/boot_stub.js` để kiểm tra vòng đời, lưu, ba nhiệm vụ, tổ/boss và giao diện khởi tạo.
+
+## Bản V2 trước đó
 
 ## 1. Nơi chứa hằng số cân bằng
 - **`js/balance_config.js`**: Tập trung toàn bộ các hằng số cân bằng của game:
